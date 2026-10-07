@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linza — лаборатория</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #141414; }
+  * { box-sizing: border-box; }
+  html { background: #fff; overflow-x: clip; }
+  body {
+    margin: 0; color: #000; background: transparent;
+    font-family: 'Onest', sans-serif; font-feature-settings: "lnum" 1, "pnum" 1;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, p, ul { margin: 0; padding: 0; font-weight: 400; }
+  ul { list-style: none; }
+  a { color: inherit; text-decoration: none; }
+  img { display: block; }
+
+  #bg, #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  #bg { z-index: -1; }
+  #fx { z-index: 50; mix-blend-mode: screen; }
+
+  /* размеры из макета (1440) масштабируются вниз вместе с окном */
+  .wrap { width: min(1160px, 100% - 48px); margin: 0 auto; }
+  h2 { font-size: clamp(26px, 2.5vw, 36px); line-height: 1.06; text-align: center; }
+
+  /* шапка */
+  .hdr { display: flex; justify-content: space-between; align-items: flex-start; padding-top: 16px; height: 80px; }
+  .hdr nav { display: flex; align-items: center; gap: 40px; margin-top: 4px; }
+  .links { display: flex; gap: 32px; font-size: 16px; }
+  .btn-sm { background: var(--ink); color: #fff; font-size: 14px; padding: 11px 18px 12px; border-radius: 14px; white-space: nowrap; }
+
+  /* первый экран */
+  .hero { margin-top: clamp(56px, 11.46vw, 165px); display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .hero h1 { font-size: clamp(32px, 3.61vw, 52px); line-height: 1.154; max-width: 988px; text-wrap: balance; }
+  .tags { margin-top: 24px; width: 838px; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .tag {
+    font-size: 14px; line-height: 18px; padding: 10px 14px 11px; border-radius: 48px;
+    background: rgba(174, 174, 174, .15);
+  }
+  .cta { margin-top: 32px; position: relative; width: 244px; height: 63px; display: grid; place-items: center; color: #fff; font-size: 18px; }
+  .cta > img, .cta > .glass-fill { position: absolute; top: 0; left: 2.51%; width: 94.98%; height: 100%; }
+  .cta span { position: relative; }
+
+  /* преимущества */
+  .features { margin-top: clamp(120px, 27.85vw, 401px); }
+  .cards { margin-top: clamp(28px, 3vw, 44px); display: flex; flex-direction: column; gap: clamp(16px, 4.17vw, 60px); }
+  .card {
+    min-height: 200px; border-radius: 26px; background: var(--ink); border: 2px solid #fff; color: #fff;
+    display: grid; grid-template-columns: minmax(0, 459fr) minmax(0, 541fr); column-gap: clamp(24px, 6.2vw, 89px);
+    padding: 25px 36px 28px;
+  }
+  .card h3 { font-size: clamp(26px, 2.5vw, 36px); line-height: 1.11; }
+  .card p { font-size: 18px; margin-top: 7px; }
+
+  /* клиенты */
+  .clients { margin-top: clamp(80px, 8.6vw, 124px); }
+  .clients ul { margin-top: clamp(36px, 4.17vw, 60px); display: flex; flex-direction: column; align-items: center; gap: 24px; text-align: center; text-transform: uppercase; }
+  .clients b { display: block; font-weight: 500; font-size: clamp(20px, 1.8vw, 26px); margin-bottom: 2px; }
+  .clients span { display: block; font-size: 16px; line-height: 22px; }
+
+  /* как работаем */
+  .steps { margin-top: clamp(80px, 8.54vw, 123px); }
+  .step-list { margin-top: clamp(36px, 4.17vw, 60px); display: flex; flex-direction: column; gap: clamp(40px, 4.17vw, 60px); }
+  .bar { height: 30px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 20px; display: grid; place-items: center; }
+  .step-row { margin-top: 30px; display: grid; grid-template-columns: minmax(0, 637fr) minmax(0, 499fr); column-gap: 24px; }
+  .step-row h3 { font-size: clamp(32px, 3.61vw, 52px); line-height: 1.154; margin-top: -0.23em; }
+  .step-row p { font-size: 18px; }
+  .step-row ul { margin-top: 24px; display: flex; flex-direction: column; gap: 8px; font-size: 16px; text-transform: uppercase; }
+  .step-row li { display: flex; align-items: center; gap: 4px; }
+  .step-row li img { flex: none; }
+
+  /* отзывы */
+  .reviews { margin-top: clamp(96px, 11.1vw, 160px); }
+  .review-grid { margin-top: clamp(32px, 3.47vw, 50px); display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .review {
+    aspect-ratio: 1; border-radius: clamp(28px, 3.33vw, 48px); background: var(--ink); color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center;
+  }
+  .ava { position: relative; width: 73.25%; aspect-ratio: 1; }
+  .ava > img:first-child { width: 100%; height: 100%; }
+  .ava .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .review b { display: block; font-weight: 400; font-size: clamp(18px, 1.67vw, 24px); }
+  .review span { display: block; font-size: 15px; margin-top: 3px; }
+
+  /* контакт */
+  .contact { margin-top: clamp(96px, 10.9vw, 157px); display: flex; flex-direction: column; align-items: center; }
+  .contact h2 { width: 596px; max-width: 100%; }
+  .duo { margin-top: 40px; position: relative; width: min(540px, 100%); aspect-ratio: 540 / 294; }
+  .duo > img { position: absolute; left: 0; top: 0; width: 54.43%; height: auto; }
+  .tg { position: absolute; left: 45.56%; top: 0; width: 54.43%; aspect-ratio: 1; color: #fff; container-type: inline-size; }
+  .tg > img, .tg > .glass-fill { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tg-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 30cqw; gap: 4.8cqw; }
+  .tg-in img { width: 20.6cqw; height: auto; }
+  .tg-in span { font-size: 8.17cqw; line-height: 1.083; text-align: center; }
+
+  /* подвал */
+  .foot { margin-top: clamp(96px, 12.3vw, 177px); padding-bottom: 40px; }
+  .foot .line { width: 100%; height: 1px; }
+  .foot-main, .foot-bottom { display: grid; grid-template-columns: 218px minmax(0, 1fr); column-gap: 81px; }
+  .foot-main { margin-top: 32px; }
+  .foot .info { padding-top: 13px; font-size: 20px; display: flex; flex-direction: column; gap: 30px; }
+  .foot .info div { display: flex; flex-direction: column; gap: 10px; }
+  .foot .big { width: 110.7%; max-width: 953px; height: auto; }
+  .foot-bottom { margin-top: 12px; font-size: 16px; }
+  .foot .legal { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; padding-left: 10px; }
+
+  @media (max-width: 960px) {
+    .card, .step-row { grid-template-columns: 1fr; row-gap: 16px; }
+    .card { padding: 24px; }
+    .foot-main, .foot-bottom { grid-template-columns: 1fr; row-gap: 32px; }
+    .foot .big { width: 100%; }
+    .foot .legal { padding-left: 0; justify-content: flex-start; }
+  }
+  @media (max-width: 720px) {
+    .links { display: none; }
+    .review-grid { grid-template-columns: 1fr; }
+  }
+
+  /* стекло */
+  .glass-fill { display: none; -webkit-mask: var(--shape) center / 100% 100% no-repeat; mask: var(--shape) center / 100% 100% no-repeat; }
+  body[data-plate="glass"] [data-m="plate"],
+  body[data-button="glass"] .btn-sm {
+    background: transparent; color: var(--ink); border-color: transparent;
+  }
+  body[data-button="glass"] .cta, body[data-button="glass"] .tg { color: var(--ink); }
+  body[data-tag="glass"] .tag { background: transparent; }
+  body[data-button="glass"] [data-shape] { opacity: 0; }
+  body[data-button="glass"] .glass-fill { display: block; }
+  body[data-button="glass"] .tg-in img { filter: invert(1); }
+
+  /* панель */
+  #panel {
+    position: fixed; top: 12px; right: 12px; z-index: 100; width: 270px; max-height: calc(100vh - 24px); overflow-y: auto;
+    padding: 12px 14px; border-radius: 12px; background: rgba(20, 20, 22, .92); color: #ddd;
+    font: 12px/1.3 ui-sans-serif, system-ui, sans-serif;
+  }
+  #panel.hidden { display: none; }
+  #toggle {
+    position: fixed; right: 12px; bottom: 12px; z-index: 100; width: 36px; height: 36px; border-radius: 50%;
+    border: 0; background: rgba(20, 20, 22, .82); color: #ddd; font-size: 16px; cursor: pointer;
+  }
+  #panel details { border-top: 1px solid #333; padding: 6px 0; }
+  #panel summary { cursor: pointer; color: #999; padding: 2px 0; }
+  .row { display: grid; grid-template-columns: 1fr 48px; gap: 2px 8px; margin: 6px 0; align-items: center; }
+  .row label { color: #aaa; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: #888; }
+  .row input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: #ccc; }
+  .row select, .row input[type=color] { grid-column: 2 / 3; }
+  .row.sel { grid-template-columns: 1fr 110px; }
+  .row select { background: #2a2a2d; color: #ddd; border: 1px solid #444; border-radius: 5px; font: inherit; padding: 2px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  #panel button { flex: 1 1 auto; padding: 5px 8px; border: 1px solid #444; border-radius: 6px; background: #2a2a2d; color: #ddd; font: inherit; cursor: pointer; }
+  #panel button:hover { background: #38383c; }
+  .hint { color: #666; margin-top: 8px; }
+  #panel .note { color: #777; margin: 4px 0 8px; line-height: 1.4; }
+  #panel button.on { background: #ddd; color: #111; }
+  #panel .row.check { grid-template-columns: 1fr; }
+  #panel .row.check label { display: flex; align-items: center; gap: 6px; color: #aaa; cursor: pointer; }
+  #panel .row.off { opacity: .35; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="fx"></canvas>
+
+<div class="wrap">
+  <header class="hdr">
+    <img src="assets/cbc01.svg" width="104.45" height="44" alt="linza" data-m="image">
+    <nav>
+      <div class="links"><a href="#steps">Как мы работаем</a><a href="#clients">Кейсы</a><a href="#reviews">Отзывы</a></div>
+      <a class="btn-sm" href="#contact" data-m="button">Обсудить задачу</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <h1>Мы команда дизайн&#8209;рекрутеров<br>Помогаем компаниям быстро находить сильных дизайнеров</h1>
+    <div class="tags">
+      <span class="tag" data-m="tag">CDO</span>
+      <span class="tag" data-m="tag">Head of Design</span>
+      <span class="tag" data-m="tag">Design Director</span>
+      <span class="tag" data-m="tag">UX/UI Designer</span>
+      <span class="tag" data-m="tag">Product Designer</span>
+      <span class="tag" data-m="tag">Design Systems Designer</span>
+      <span class="tag" data-m="tag">Brand Designer</span>
+      <span class="tag" data-m="tag">Communication Designer</span>
+      <span class="tag" data-m="tag">Motion Designer</span>
+      <span class="tag" data-m="tag">3D Designer</span>
+      <span class="tag" data-m="tag">CGI Designer</span>
+    </div>
+    <a class="cta" href="#contact" data-m="button">
+      <img src="assets/8b919.svg" alt="" data-shape>
+      <div class="glass-fill" style="--shape: url(assets/8b919.svg)"></div>
+      <span>Обсудить задачу</span>
+    </a>
+  </section>
+
+  <section class="features">
+    <h2>Собрали опыт в дизайне<br>и найме в собственную систему поиска,<br>оценки и подбора сильных специалистов</h2>
+    <div class="cards">
+      <div class="card" data-m="plate">
+        <h3>Мы сами из дизайна</h3>
+        <p>Работаем на стыке дизайна и найма, тусуемся с большим количеством топовых дизайнеров. Поэтому понимаем<br>не только рекрутинг, но и специфику профессии: уровень специалистов, качество работ, роли и требования к ним.</p>
+      </div>
+      <div class="card" data-m="plate">
+        <h3>Глубоко разбираемся<br>в задаче</h3>
+        <p>Не работаем по тексту вакансии. Разбираемся в бизнесе, продукте, команде и задачах будущего сотрудника, чтобы понимать, кто действительно нужен компании.</p>
+      </div>
+      <div class="card" data-m="plate">
+        <h3>Находим лучших дизайнеров</h3>
+        <p>Умеем работать с редкими и высокими по уровню позициями — от Senior и Lead до Design Director и узких специализаций. Используем собственную базу, обширный нетворк в дизайн-тусовке и все доступные источники поиска.</p>
+      </div>
+      <div class="card" data-m="plate">
+        <h3>Быстро показываем результат</h3>
+        <p>Первая подборка — в течение 48 часов.<br>Средний срок закрытия вакансии — 2–4 недели,<br>в зависимости от сложности позиции.</p>
+      </div>
+      <div class="card" data-m="plate">
+        <h3>Снижаем риск найма</h3>
+        <p>После выхода остаёмся на связи и предоставляем<br>гарантию замены: 2 замены для линейных позиций<br>и 1 для руководящих.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="clients" id="clients">
+    <h2>Компании нам доверяют<br>и мы оправдываем это доверие<br>результатом</h2>
+    <ul>
+      <li><b>гк самолет</b><span>6 lead дизайнеров<br>2 senior дизайнера<br>2 middle дизайнера<br>2 дизайнера полиграфии<br>motion дизайнер</span></li>
+      <li><b>wildberries</b><span>2 Senior исследователя<br>3 Senior дизайнеров<br>Senior 3D дизайнер<br>2 Middle дизайнера</span></li>
+      <li><b>магнит маркет</b><span>Арт-директор<br>Product дизайнер</span></li>
+      <li><b>ONY</b><span>Дизайн-директор<br>2 Brand дизайнера</span></li>
+      <li><b>axenix</b><span>Senior product дизайнер</span></li>
+      <li><b>sila sveta</b><span>Senior CGI дизайнер</span></li>
+    </ul>
+  </section>
+
+  <section class="steps" id="steps">
+    <h2>Как мы работаем</h2>
+    <div class="step-list">
+      <div class="step">
+        <div class="bar" data-m="plate">01</div>
+        <div class="step-row">
+          <h3>Начинаем с анализа</h3>
+          <div>
+            <p>Изучаем бизнес, продукт, команду и саму задачу найма. Разбираемся, какого человека действительно не хватает команде и каким должен быть его опыт, уровень и зона ответственности</p>
+            <ul>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">разбираемся в контексте компании</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">определяем задачу и профиль специалиста</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">фиксируем ключевые требования и ожидания</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="bar" data-m="plate">02</div>
+        <div class="step-row">
+          <h3>Калибруем поиск</h3>
+          <div>
+            <p>После брифинга делаем первую тестовую подборку —<br>в течение 48 часов. Показываем, насколько точно поняли задачу, и при необходимости корректируем направление поиска</p>
+            <ul>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">первая подборка релевантных специалистов</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">получаем обратную связь</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">калибруем профиль кандидата</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="bar" data-m="plate">03</div>
+        <div class="step-row">
+          <h3>Точечно ищем</h3>
+          <div>
+            <p>Не отправляем всё, что нашли. Каждый специалист проходит нашу оценку на соответствие задаче, команде и уровню позиции</p>
+            <ul>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">оцениваем опыт и компетенции</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">проверяем мотивацию и соответствие задаче</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">показываем только лучших специалистов</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="bar" data-m="plate">04</div>
+        <div class="step-row">
+          <h3>Закрываем вакансию</h3>
+          <div>
+            <p>Берём на себя коммуникацию между компанией<br>и кандидатом и сопровождаем процесс до финального решения</p>
+            <ul>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">организуем коммуникацию</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">помогаем согласовать условия</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">доводим до выхода кандидата</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="bar" data-m="plate">05</div>
+        <div class="step-row">
+          <h3>Остаёмся на связи</h3>
+          <div>
+            <p>После выхода кандидата не исчезаем. Следим за тем, как складывается сотрудничество, и остаёмся на связи<br>с обеими сторонами</p>
+            <ul>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">поддерживаем контакт после выхода</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">помогаем на старте</li>
+              <li><img src="assets/408ef.svg" width="43" height="16" alt="" data-m="image">при необходимости запускаем поиск замены по гарантии</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="reviews" id="reviews">
+    <h2>Отзывы</h2>
+    <div class="review-grid">
+      <div class="review" data-m="plate">
+        <div class="ava"><img src="assets/d30b1.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div><b>Филипп Филиппов</b><span>пук пук пук пук пук пук</span></div>
+      </div>
+      <div class="review" data-m="plate">
+        <div class="ava"><img src="assets/13749.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div><b>Виктория Егорова</b><span>HRD в ГК САМОЛЕТ</span></div>
+      </div>
+      <div class="review" data-m="plate">
+        <div class="ava"><img src="assets/3161f.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div><b>Ирина Казакова</b><span>HR Lead в Wildberries</span></div>
+      </div>
+      <div class="review" data-m="plate">
+        <div class="ava"><img src="assets/d378d.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div><b>Митя Судаков</b><span>Дизайн-директор в Axenix</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="contact" id="contact">
+    <h2>Если вы хотите познакомиться<br>с перспективными кандидатами, давайте пообщаемся!</h2>
+    <div class="duo">
+      <img src="assets/b4175.png" width="293.935" height="293.935" alt="" data-m="image">
+      <a class="tg" href="#" data-m="button">
+        <img src="assets/c2534.svg" width="293.935" height="293.935" alt="" data-shape>
+        <div class="glass-fill" style="--shape: url(assets/c2534.svg)"></div>
+        <div class="tg-in"><img src="assets/93033.svg" width="60.61" height="51.95" alt=""><span>Написать<br>в телеграм</span></div>
+      </a>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <img class="line" src="assets/fb7f2.svg" width="1161" height="1" alt="">
+    <div class="foot-main">
+      <div class="info">
+        <div><a href="mailto:linza.agency@gmail.com">linza.agency@gmail.com</a><a href="tel:+79002988888">+7 900 298-88-88</a></div>
+        <div><a href="#">Telegram</a><a href="#">LinkedIn</a><a href="#">Сетка</a></div>
+      </div>
+      <img class="big" src="assets/5bfb8.svg" width="953" height="411" alt="linza" data-m="image">
+    </div>
+    <div class="foot-bottom">
+      <div class="copy">© 2026 LINZA</div>
+      <div class="legal"><span>ИП Юрьев Никита Николаевич</span><a href="#">Политика конфиденциальности</a><a href="#">Пользовательское соглашение</a></div>
+    </div>
+  </footer>
+</div>
+
+<div id="panel"></div>
+<button id="toggle" title="Панель (H)">☼</button>
+<script src="lab.js"></script>
+</body>
+</html>

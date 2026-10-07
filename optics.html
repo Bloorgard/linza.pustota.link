@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linza — оптика</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #ui { cursor: crosshair; touch-action: none; }
+  #panel {
+    position: fixed; top: 12px; right: 12px; width: 260px; max-height: calc(100vh - 24px); overflow-y: auto;
+    padding: 12px 14px; box-sizing: border-box; border-radius: 10px;
+    background: rgba(20, 20, 22, .78); backdrop-filter: blur(10px); color: #ddd;
+    font: 12px/1.3 ui-sans-serif, system-ui, sans-serif;
+  }
+  #panel.hidden { display: none; }
+  .title { color: #777; margin: 10px 0 4px; }
+  .title:first-child { margin-top: 0; }
+  .row { display: grid; grid-template-columns: 1fr 48px; gap: 2px 8px; margin: 6px 0; align-items: center; }
+  .row label { color: #aaa; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: #888; }
+  .row input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: #ccc; }
+  .btns { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  button, a.btn {
+    flex: 1 1 auto; padding: 5px 8px; border: 1px solid #444; border-radius: 6px; text-align: center;
+    background: #2a2a2d; color: #ddd; font: inherit; cursor: pointer; text-decoration: none;
+  }
+  button:hover, a.btn:hover { background: #38383c; }
+  button.on { background: #ddd; color: #111; }
+  .bg { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; color: #aaa; }
+  .bg input { width: 42px; height: 22px; border: 0; padding: 0; background: none; }
+  .hint { color: #666; margin-top: 8px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="ui"></canvas>
+<div id="panel">
+  <div class="title">Добавить</div>
+  <div class="btns" id="palette"></div>
+  <div class="title">Сцены</div>
+  <div class="btns" id="scenes"></div>
+  <div class="btns">
+    <button id="follow" class="on">Луч за курсором</button>
+    <button id="del">Удалить</button>
+  </div>
+  <div class="btns">
+    <button id="save">PNG</button>
+    <a class="btn" href="index.html">← Атмосфера</a>
+  </div>
+  <div class="bg">Фон <input type="color" id="bgc"></div>
+  <div id="sliders"></div>
+  <div class="hint">
+    Тянуть — двигать объект или фонарик<br>
+    Колесо — вращать, Shift+колесо — размер<br>
+    Колесо на пустом месте — ширина пучка<br>
+    Пробел — луч за курсором, Del — удалить, H — панель
+  </div>
+</div>
+
+<script>
+// ---------- параметры ----------
+const params = [
+  ['rays',       'Лучей за кадр',  1000, 30000, 500],
+  ['beam',       'Ширина пучка',   1, 120, 1],
+  ['diverge',    'Расходимость',   0, 10, 0.1],
+  ['ior',        'Преломление',    1.2, 2.2, 0.01],
+  ['dispersion', 'Дисперсия',      0, 30, 0.1],
+  ['reflect',    'Отражения',      0, 1, 0.01],
+  ['bright',     'Яркость',        0, 4, 0.01],
+  ['soft',       'Мягкость',       0, 1, 0.01],
+  ['sat',        'Насыщенность',   0, 2, 0.01],
+  ['grain',      'Зерно',          0, 0.3, 0.005],
+];
+const state = {
+  rays: 8000, beam: 14, diverge: 0.3, ior: 1.5, dispersion: 8, reflect: 0.6,
+  bright: 1.2, soft: 0.25, sat: 1.15, grain: 0.03, bg: '#1d1f24', follow: true,
+};
+
+// ---------- спектр (Zucconi) ----------
+function bump(x, yo) { const y = 1 - x * x - yo; return y > 0 ? y : 0; }
+function spectrumRaw(t) {
+  return [
+    bump(3.54585104 * (t - 0.69549072), 0.02312639) + bump(3.90307140 * (t - 0.11748627), 0.84897130),
+    bump(2.93225262 * (t - 0.49228336), 0.15225084) + bump(3.21182957 * (t - 0.86755042), 0.88445281),
+    bump(2.41593945 * (t - 0.27699880), 0.52607955) + bump(3.96587128 * (t - 0.66077860), 0.73949448),
+  ];
+}
+const SPEC = (() => {
+  const N = 256, table = new Float32Array(N * 3), mean = [0, 0, 0];
+  for (let i = 0; i < N; i++) {
+    const c = spectrumRaw(i / (N - 1));
+    for (let k = 0; k < 3; k++) { table[i * 3 + k] = c[k]; mean[k] += c[k] / N; }
+  }
+  for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) table[i * 3 + k] /= mean[k];
+  return { N, table };
+})();
+
+// ---------- объекты ----------
+function regular(n, r, phase = 0) {
+  return Array.from({ length: n }, (_, i) => {
+    const a = phase + i / n * Math.PI * 2;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
+}
+function lensShape(h = 70, s = 20, seg = 24) {
+  const R = (h * h + s * s) / (2 * s), th = Math.asin(h / R), pts = [];
+  for (let i = 0; i <= seg; i++) { const a = -th + 2 * th * i / seg; pts.push([s - R + Math.cos(a) * R, Math.sin(a) * R]); }
+  for (let i = 0; i <= seg; i++) { const a = -th + 2 * th * i / seg; pts.push([-(s - R + Math.cos(a) * R), -Math.sin(a) * R]); }
+  return pts;
+}
+const KINDS = {
+  prism:   { label: 'Призма',   kind: 'glass',  shape: () => regular(3, 90, -Math.PI / 2) },
+  lens:    { label: 'Линза',    kind: 'glass',  shape: () => lensShape() },
+  drop:    { label: 'Капля',    kind: 'glass',  shape: () => regular(96, 60) },
+  plate:   { label: 'Пластина', kind: 'glass',  shape: () => [[-90, -25], [90, -25], [90, 25], [-90, 25]] },
+  mirror:  { label: 'Зеркало',  kind: 'mirror', shape: () => [[-70, 0], [70, 0]] },
+  block:   { label: 'Преграда', kind: 'block',  shape: () => [[-50, -12], [50, -12], [50, 12], [-50, 12]] },
+};
+
+let objects = [];
+const source = { x: 120, y: 300, angle: 0 };
+let selected = null;
+
+function makeObj(type, x, y, rot = 0, scale = 1) {
+  return { type, kind: KINDS[type].kind, local: KINDS[type].shape(), x, y, rot, scale };
+}
+
+// плоский список отрезков для трассировки
+let segs = new Float32Array(0);   // ax ay bx by nx ny
+let segKind = new Uint8Array(0);  // 0 стекло, 1 зеркало, 2 преграда
+let bounds = [];                  // по объектам: cx cy r start end
+
+function rebuild() {
+  const list = [], kinds = [];
+  bounds = [];
+  for (const o of objects) {
+    const c = Math.cos(o.rot), s = Math.sin(o.rot);
+    o.world = o.local.map(([px, py]) => [o.x + (px * c - py * s) * o.scale, o.y + (px * s + py * c) * o.scale]);
+    const start = kinds.length;
+    const kindId = o.kind === 'glass' ? 0 : o.kind === 'mirror' ? 1 : 2;
+    const pts = o.world, n = pts.length;
+    const edges = o.kind === 'mirror' ? 1 : n;
+    let r = 0;
+    for (const [px, py] of pts) r = Math.max(r, Math.hypot(px - o.x, py - o.y));
+    for (let i = 0; i < edges; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % n];
+      let nx = by - ay, ny = -(bx - ax);
+      const len = Math.hypot(nx, ny) || 1; nx /= len; ny /= len;
+      if (nx * ((ax + bx) / 2 - o.x) + ny * ((ay + by) / 2 - o.y) < 0) { nx = -nx; ny = -ny; }
+      list.push(ax, ay, bx, by, nx, ny);
+      kinds.push(kindId);
+    }
+    bounds.push(o.x, o.y, r + 1, start, kinds.length);
+  }
+  segs = new Float32Array(list);
+  segKind = new Uint8Array(kinds);
+  dirty = true;
+}
+
+// ---------- трассировка ----------
+const MAX_BOUNCES = 12;
+let verts = new Float32Array(0);
+let hitT, hitSeg;
+
+function nearest(ox, oy, dx, dy) {
+  hitT = Infinity; hitSeg = -1;
+  for (let b = 0; b < bounds.length; b += 5) {
+    const cx = bounds[b] - ox, cy = bounds[b + 1] - oy, r = bounds[b + 2];
+    const proj = cx * dx + cy * dy;
+    const d2 = cx * cx + cy * cy - proj * proj;
+    if (d2 > r * r) continue;
+    if (proj < 0 && cx * cx + cy * cy > r * r) continue;
+    for (let i = bounds[b + 3]; i < bounds[b + 4]; i++) {
+      const j = i * 6;
+      const ax = segs[j], ay = segs[j + 1], ex = segs[j + 2] - ax, ey = segs[j + 3] - ay;
+      const den = dx * ey - dy * ex;
+      if (den > -1e-9 && den < 1e-9) continue;
+      const wx = ax - ox, wy = ay - oy;
+      const t = (wx * ey - wy * ex) / den;
+      if (t < 1e-4 || t >= hitT) continue;
+      const u = (wx * dy - wy * dx) / den;
+      if (u < 0 || u > 1) continue;
+      hitT = t; hitSeg = i;
+    }
+  }
+}
+
+function trace() {
+  const N = state.rays | 0;
+  const need = N * MAX_BOUNCES * 10;
+  if (verts.length < need) verts = new Float32Array(need);
+  let v = 0;
+  const sa = Math.cos(source.angle), sb = Math.sin(source.angle);
+  const div = state.diverge * Math.PI / 180;
+  const B = 0.0042 * state.dispersion, A = state.ior - B / 0.3025; // n(550нм) = ior
+  const far = 6000;
+
+  for (let r = 0; r < N; r++) {
+    const t = Math.random();
+    const si = Math.min(SPEC.N - 1, (t * SPEC.N) | 0) * 3;
+    const cr = SPEC.table[si], cg = SPEC.table[si + 1], cb = SPEC.table[si + 2];
+    const lam = 0.4 + 0.3 * t;
+    const n = A + B / (lam * lam);
+
+    const off = (Math.random() - 0.5) * state.beam;
+    let ox = source.x - sb * off, oy = source.y + sa * off;
+    const a = source.angle + (Math.random() - 0.5) * div;
+    let dx = Math.cos(a), dy = Math.sin(a);
+
+    for (let k = 0; k < MAX_BOUNCES; k++) {
+      nearest(ox, oy, dx, dy);
+      const len = hitSeg < 0 ? far : hitT;
+      const ex = ox + dx * len, ey = oy + dy * len;
+      verts[v++] = ox; verts[v++] = oy; verts[v++] = cr; verts[v++] = cg; verts[v++] = cb;
+      verts[v++] = ex; verts[v++] = ey; verts[v++] = cr; verts[v++] = cg; verts[v++] = cb;
+      if (hitSeg < 0) break;
+      const kind = segKind[hitSeg];
+      if (kind === 2) break;
+
+      let nx = segs[hitSeg * 6 + 4], ny = segs[hitSeg * 6 + 5];
+      let cosi = -(dx * nx + dy * ny);
+      const entering = cosi > 0;
+      if (!entering) { nx = -nx; ny = -ny; cosi = -cosi; }
+
+      let refl = kind === 1;
+      if (!refl) {
+        const eta = entering ? 1 / n : n;
+        const k2 = 1 - eta * eta * (1 - cosi * cosi);
+        if (k2 < 0) refl = true;
+        else {
+          const r0 = ((1 - n) / (1 + n)) ** 2;
+          const R = (r0 + (1 - r0) * (1 - cosi) ** 5) * state.reflect;
+          if (Math.random() < R) refl = true;
+          else {
+            const c = eta * cosi - Math.sqrt(k2);
+            dx = eta * dx + c * nx; dy = eta * dy + c * ny;
+          }
+        }
+      }
+      if (refl) { dx += 2 * cosi * nx; dy += 2 * cosi * ny; }
+      ox = ex + dx * 1e-3; oy = ey + dy * 1e-3;
+    }
+  }
+  return v / 5;
+}
+
+// ---------- WebGL ----------
+const glc = document.getElementById('gl');
+const gl = glc.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+gl.getExtension('EXT_color_buffer_float');
+const floatBlend = gl.getExtension('EXT_float_blend');
+const FMT = floatBlend ? [gl.RGBA32F, gl.FLOAT] : [gl.RGBA16F, gl.HALF_FLOAT];
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s);
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
+  return { p, u };
+}
+
+const lineProg = program(`
+  layout(location=0) in vec2 pos; layout(location=1) in vec3 col;
+  uniform vec2 view; out vec3 vc;
+  void main() { vc = col; vec2 q = pos / view * 2.0 - 1.0; gl_Position = vec4(q.x, -q.y, 0, 1); }`, `
+  in vec3 vc; uniform float k; out vec4 o;
+  void main() { o = vec4(vc * k, 1); }`);
+
+const QUAD_VS = `void main() { vec2 p = vec2(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1); gl_Position = vec4(p, 0, 1); }`;
+
+const blurProg = program(QUAD_VS, `
+  uniform sampler2D src; uniform ivec2 dir; out vec4 o;
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(src, 0) - 1;
+    vec3 s = vec3(0); float w = 0.0;
+    for (int i = -6; i <= 6; i++) {
+      float g = exp(-float(i * i) / 18.0);
+      s += texelFetch(src, clamp(p + dir * i, ivec2(0), m), 0).rgb * g; w += g;
+    }
+    o = vec4(s / w, 1);
+  }`);
+
+const finalProg = program(QUAD_VS, `
+  uniform sampler2D accum, blurred; uniform float scale, mixAmt, sat, grain, time; uniform vec3 bg; out vec4 o;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec3 light = mix(texelFetch(accum, p, 0).rgb, texelFetch(blurred, p, 0).rgb, mixAmt) * scale;
+    float l = dot(light, vec3(0.299, 0.587, 0.114));
+    light = max(mix(vec3(l), light, sat), 0.0);
+    vec3 c = bg + light;
+    c = mix(c, 0.8 + 0.2 * (1.0 - exp(-(c - 0.8) / 0.2)), step(0.8, c));
+    c += (hash(gl_FragCoord.xy + fract(time) * 100.0) - 0.5) * grain;
+    o = vec4(c, 1);
+  }`);
+
+function target(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, FMT[0], w, h, 0, gl.RGBA, FMT[1], null);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb };
+}
+
+const vao = gl.createVertexArray();
+const vbo = gl.createBuffer();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 20, 0);
+gl.enableVertexAttribArray(1);
+gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 20, 8);
+gl.bindVertexArray(null);
+const emptyVao = gl.createVertexArray();
+
+const ui = document.getElementById('ui');
+const ctx = ui.getContext('2d');
+let W, H, dpr, accum, tmp, blurred;
+let dirty = true, frames = 0;
+const MAX_FRAMES = 400;
+
+function resize() {
+  dpr = Math.min(devicePixelRatio, 2);
+  W = innerWidth; H = innerHeight;
+  for (const c of [glc, ui]) { c.width = W * dpr; c.height = H * dpr; }
+  for (const t of [accum, tmp, blurred]) if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+  accum = target(glc.width, glc.height);
+  tmp = target(glc.width, glc.height);
+  blurred = target(glc.width, glc.height);
+  dirty = true;
+}
+addEventListener('resize', resize);
+
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+
+function render(now) {
+  if (dirty) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, accum.fb);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    frames = 0; dirty = false;
+  }
+  gl.viewport(0, 0, glc.width, glc.height);
+
+  if (frames < MAX_FRAMES) {
+    const count = trace();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, accum.fb);
+    gl.useProgram(lineProg.p);
+    gl.uniform2f(lineProg.u.view, W, H);
+    gl.uniform1f(lineProg.u.k, Math.max(state.beam, 2) * dpr / state.rays);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts.subarray(0, count * 5), gl.STREAM_DRAW);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.drawArrays(gl.LINES, 0, count);
+    gl.disable(gl.BLEND);
+    frames++;
+  }
+
+  gl.bindVertexArray(emptyVao);
+  const step = Math.max(1, Math.round(state.soft * 12 * dpr));
+  gl.useProgram(blurProg.p);
+  gl.activeTexture(gl.TEXTURE0);
+  for (const [src, dst, dir] of [[accum, tmp, [step, 0]], [tmp, blurred, [0, step]]]) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+    gl.bindTexture(gl.TEXTURE_2D, src.tex);
+    gl.uniform1i(blurProg.u.src, 0);
+    gl.uniform2i(blurProg.u.dir, dir[0], dir[1]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(finalProg.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, accum.tex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, blurred.tex);
+  const u = finalProg.u;
+  gl.uniform1i(u.accum, 0); gl.uniform1i(u.blurred, 1);
+  gl.uniform1f(u.scale, state.bright / Math.max(frames, 1));
+  gl.uniform1f(u.mixAmt, Math.min(1, state.soft * 4));
+  gl.uniform1f(u.sat, state.sat);
+  gl.uniform1f(u.grain, state.grain);
+  gl.uniform1f(u.time, now / 1000);
+  gl.uniform3fv(u.bg, hex(state.bg));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  drawUI();
+  requestAnimationFrame(render);
+}
+
+// ---------- оверлей ----------
+function drawUI() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const [r, g, b] = hex(state.bg);
+  const ink = 0.3 * r + 0.6 * g + 0.1 * b > 0.5 ? '0,0,0' : '255,255,255';
+
+  for (const o of objects) {
+    const sel = o === selected;
+    ctx.beginPath();
+    o.world.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    if (o.kind !== 'mirror') ctx.closePath();
+    if (o.kind === 'glass') { ctx.fillStyle = `rgba(${ink},0.05)`; ctx.fill(); }
+    if (o.kind === 'block') { ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fill(); }
+    ctx.lineWidth = o.kind === 'mirror' ? 3 : 1;
+    ctx.strokeStyle = `rgba(${ink},${sel ? 0.8 : o.kind === 'mirror' ? 0.6 : 0.3})`;
+    ctx.stroke();
+  }
+
+  const sa = Math.cos(source.angle), sb = Math.sin(source.angle), half = state.beam / 2 + 4;
+  ctx.save();
+  ctx.translate(source.x, source.y);
+  ctx.rotate(source.angle);
+  ctx.fillStyle = `rgba(${ink},0.15)`;
+  ctx.strokeStyle = `rgba(${ink},${selected === source ? 0.8 : 0.45})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(-28, -half, 28, half * 2, 4);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- управление ----------
+function hitTest(x, y) {
+  const sa = Math.cos(source.angle), sb = Math.sin(source.angle);
+  const lx = (x - source.x) * sa + (y - source.y) * sb, ly = -(x - source.x) * sb + (y - source.y) * sa;
+  if (lx > -34 && lx < 6 && Math.abs(ly) < state.beam / 2 + 10) return source;
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const o = objects[i], p = o.world;
+    if (o.kind === 'mirror') {
+      const [ax, ay] = p[0], [bx, by] = p[1];
+      const ex = bx - ax, ey = by - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)));
+      if (Math.hypot(x - ax - ex * t, y - ay - ey * t) < 10) return o;
+      continue;
+    }
+    let inside = true;
+    for (let j = 0; j < p.length && inside; j++) {
+      const [ax, ay] = p[j], [bx, by] = p[(j + 1) % p.length];
+      const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      const side = (bx - ax) * (o.y - ay) - (by - ay) * (o.x - ax);
+      if (cross * side < 0) inside = false;
+    }
+    if (inside) return o;
+  }
+  return null;
+}
+
+let drag = null, mouse = { x: 0, y: 0 };
+
+function aim() {
+  if (!state.follow || drag) return;
+  const dx = mouse.x - source.x, dy = mouse.y - source.y;
+  if (dx * dx + dy * dy < 900) return;
+  source.angle = Math.atan2(dy, dx);
+  dirty = true;
+}
+
+ui.addEventListener('pointerdown', e => {
+  const hit = hitTest(e.clientX, e.clientY);
+  selected = hit;
+  if (hit) {
+    drag = { obj: hit, dx: e.clientX - hit.x, dy: e.clientY - hit.y };
+    ui.setPointerCapture(e.pointerId);
+    ui.style.cursor = 'grabbing';
+  }
+});
+ui.addEventListener('pointermove', e => {
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  if (drag) {
+    drag.obj.x = e.clientX - drag.dx;
+    drag.obj.y = e.clientY - drag.dy;
+    drag.obj === source ? dirty = true : rebuild();
+  } else {
+    ui.style.cursor = hitTest(e.clientX, e.clientY) ? 'grab' : 'crosshair';
+    aim();
+  }
+});
+ui.addEventListener('pointerup', () => { drag = null; ui.style.cursor = 'crosshair'; aim(); });
+
+ui.addEventListener('wheel', e => {
+  e.preventDefault();
+  const target = hitTest(e.clientX, e.clientY) || (selected !== source ? selected : null);
+  if (target && target !== source) {
+    if (e.shiftKey) target.scale = Math.max(0.2, Math.min(5, target.scale * Math.exp(-e.deltaY * 0.002)));
+    else target.rot += e.deltaY * 0.003;
+    rebuild();
+  } else if (target === source && !state.follow) {
+    source.angle += e.deltaY * 0.003;
+    dirty = true;
+  } else {
+    state.beam = Math.max(1, Math.min(120, Math.round(state.beam * Math.exp(-e.deltaY * 0.002) + Math.sign(-e.deltaY))));
+    sync();
+    dirty = true;
+  }
+}, { passive: false });
+
+function removeSelected() {
+  if (!selected || selected === source) return;
+  objects = objects.filter(o => o !== selected);
+  selected = null;
+  rebuild();
+}
+
+const followBtn = document.getElementById('follow');
+function setFollow(v) { state.follow = v; followBtn.classList.toggle('on', v); aim(); }
+followBtn.onclick = () => setFollow(!state.follow);
+document.getElementById('del').onclick = removeSelected;
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); setFollow(!state.follow); }
+  if (e.code === 'Delete' || e.code === 'Backspace') removeSelected();
+  if (e.code === 'KeyH') document.getElementById('panel').classList.toggle('hidden');
+});
+
+// ---------- панель ----------
+const palette = document.getElementById('palette');
+for (const type in KINDS) {
+  const b = document.createElement('button');
+  b.textContent = KINDS[type].label;
+  b.onclick = () => {
+    const o = makeObj(type, W * 0.45 + (Math.random() - 0.5) * 80, H * 0.5 + (Math.random() - 0.5) * 80);
+    objects.push(o);
+    selected = o;
+    rebuild();
+  };
+  palette.appendChild(b);
+}
+
+function place(sx, sy, angle, list) {
+  const k = Math.min(W * 0.75, H * 1.3) / 800, c = Math.cos(angle), s = Math.sin(angle);
+  Object.assign(source, { x: W * sx, y: H * sy, angle });
+  objects = list.map(([type, x, y, rot, scale]) =>
+    makeObj(type, source.x + (x * c - y * s) * k, source.y + (x * s + y * c) * k, rot + angle, scale * k));
+}
+const scenes = {
+  'Призма':  () => place(0.12, 0.45, 0.05, [['prism', 290, 0, 0.2, 1.1]]),
+  'Ньютон':  () => place(0.06, 0.6, -0.5, [
+    ['prism', 175, 20, 0.15, 1],
+    ['lens', 392, 184, 0.68, 1],
+    ['prism', 638, 404, Math.PI + 0.83, 1],
+  ]),
+  'Капля':   () => place(0.08, 0.35, 0, [['drop', 420, 100, 0, 2.2]]),
+  'Зеркала': () => place(0.08, 0.3, 0.2, [
+    ['mirror', 420, 0, 0.96, 1.4],
+    ['prism', 330, 250, 0.4, 1],
+    ['mirror', 447, 569, 0.45, 1.4],
+  ]),
+};
+const sceneBox = document.getElementById('scenes');
+for (const name in scenes) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => { scenes[name](); selected = null; setFollow(false); rebuild(); };
+  sceneBox.appendChild(b);
+}
+
+const sliders = document.getElementById('sliders');
+const inputs = {};
+for (const [k, label, min, max, step] of params) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<label>${label}</label><output></output><input type="range" min="${min}" max="${max}" step="${step}">`;
+  const input = row.querySelector('input'), out = row.querySelector('output');
+  input.oninput = () => { state[k] = +input.value; out.textContent = input.value; dirty = true; };
+  inputs[k] = { input, out };
+  sliders.appendChild(row);
+}
+const bgc = document.getElementById('bgc');
+bgc.oninput = () => state.bg = bgc.value;
+function sync() {
+  for (const k in inputs) { inputs[k].input.value = state[k]; inputs[k].out.textContent = state[k]; }
+  bgc.value = state.bg;
+}
+
+document.getElementById('save').onclick = () => {
+  const a = document.createElement('a');
+  a.download = `linza-optics-${Date.now()}.png`;
+  a.href = glc.toDataURL('image/png');
+  a.click();
+};
+
+resize();
+scenes['Призма']();
+rebuild();
+sync();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

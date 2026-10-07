@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linza</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #panel {
+    position: fixed; top: 12px; right: 12px; width: 260px; max-height: calc(100vh - 24px); overflow-y: auto;
+    padding: 12px 14px; box-sizing: border-box; border-radius: 10px;
+    background: rgba(20, 20, 22, .78); backdrop-filter: blur(10px); color: #ddd;
+    font: 12px/1.3 ui-sans-serif, system-ui, sans-serif;
+  }
+  #panel.hidden { display: none; }
+  .row { display: grid; grid-template-columns: 1fr 42px; gap: 2px 8px; margin: 6px 0; align-items: center; }
+  .row label { color: #aaa; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: #888; }
+  .row input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: #ccc; }
+  .btns { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  button {
+    flex: 1 1 auto; padding: 5px 8px; border: 1px solid #444; border-radius: 6px;
+    background: #2a2a2d; color: #ddd; font: inherit; cursor: pointer;
+  }
+  button:hover, a.btn:hover { background: #38383c; }
+  a.btn { flex: 1 1 auto; padding: 5px 8px; border: 1px solid #444; border-radius: 6px; text-align: center; background: #2a2a2d; color: #ddd; text-decoration: none; }
+  button.on { background: #ddd; color: #111; }
+  .bg { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; color: #aaa; }
+  .bg input { width: 42px; height: 22px; border: 0; padding: 0; background: none; }
+  .hint { color: #666; margin-top: 8px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <div class="btns" id="presets"></div>
+  <div class="btns">
+    <button id="seed">Перемешать</button>
+    <button id="anim" class="on">Движение</button>
+    <button id="save">PNG</button>
+  </div>
+  <div class="btns"><a class="btn" href="optics.html">Оптика →</a></div>
+  <div class="bg">Фон <input type="color" id="bgc"></div>
+  <div id="sliders"></div>
+  <div class="hint">H — спрятать панель</div>
+</div>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 res;
+uniform float time, seed;
+uniform vec3 bg;
+uniform float count, width, spread, softness, angle, curve, warp, fan, len, scatter, variety, intensity, glow, sat, grain;
+
+#define SAMPLES 32
+#define MAX_BEAMS 10
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec4 hash4(float n) { return fract(sin(vec4(n, n + 1.3, n + 2.7, n + 4.1)) * vec4(43758.55, 22578.15, 19642.35, 47853.75)); }
+
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; }
+  return s;
+}
+
+// Zucconi: длина волны -> RGB
+vec3 bump3y(vec3 x, vec3 yoffset) {
+  vec3 y = 1.0 - x * x;
+  return clamp(y - yoffset, 0.0, 1.0);
+}
+vec3 spectrum(float t) {
+  float x = t;
+  const vec3 c1 = vec3(3.54585104, 2.93225262, 2.41593945);
+  const vec3 x1 = vec3(0.69549072, 0.49228336, 0.27699880);
+  const vec3 y1 = vec3(0.02312639, 0.15225084, 0.52607955);
+  const vec3 c2 = vec3(3.90307140, 3.21182957, 3.96587128);
+  const vec3 x2 = vec3(0.11748627, 0.86755042, 0.66077860);
+  const vec3 y2 = vec3(0.84897130, 0.88445281, 0.73949448);
+  return bump3y(c1 * (x - x1), y1) + bump3y(c2 * (x - x2), y2);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * res) / res.y;
+  float aspect = res.x / res.y;
+
+  vec3 norm = vec3(0.0);
+  for (int s = 0; s < SAMPLES; s++) norm += spectrum(float(s) / float(SAMPLES - 1));
+
+  vec3 light = vec3(0.0);
+  for (int b = 0; b < MAX_BEAMS; b++) {
+    if (float(b) >= count) break;
+    vec4 h = hash4(float(b) * 17.0 + seed * 101.0);
+    vec4 h2 = hash4(float(b) * 31.0 + seed * 53.0 + 7.0);
+    bool first = b == 0;
+
+    vec2 p0 = first ? vec2(0.0) : (h.xy - 0.5) * vec2(aspect, 1.0) * scatter;
+    float a = radians(angle) + (first ? 0.0 : (h.z - 0.5) * variety * 1.5);
+    float w = width * (first ? 1.0 : mix(1.0, 0.2 + h.w * 1.6, variety));
+    float k = first ? 1.0 : mix(0.45, 1.0, h2.x);
+
+    vec2 dir = vec2(cos(a), sin(a));
+    vec2 nrm = vec2(-dir.y, dir.x);
+    vec2 q = uv - p0;
+    float along = dot(q, dir);
+    float across = dot(q, nrm);
+
+    across += curve * along * along;
+    across += warp * (fbm(vec2(along * 1.2 + h2.y * 10.0, h2.z * 10.0 + time * 0.06)) - 0.5);
+
+    float spr = spread * w * max(0.0, 1.0 + fan * (along + 0.5));
+    float soft = softness * w + 0.0015;
+    float alongMask = len >= 4.99 ? 1.0 : exp(-pow(along / len, 2.0));
+
+    vec3 acc = vec3(0.0);
+    for (int s = 0; s < SAMPLES; s++) {
+      float t = float(s) / float(SAMPLES - 1);
+      float x = abs(across - (t - 0.5) * spr);
+      float sharp = 1.0 - smoothstep(w * 0.5 - soft, w * 0.5 + soft, x);
+      float sg = w * 0.5 + soft;
+      float wide = exp(-x * x / (2.0 * sg * sg));
+      acc += spectrum(t) * mix(sharp, wide, glow);
+    }
+    light += k * alongMask * acc / norm;
+  }
+
+  float l = dot(light, vec3(0.299, 0.587, 0.114));
+  light = max(mix(vec3(l), light, sat), 0.0);
+
+  vec3 col = bg + light * intensity * 0.5;
+  col = mix(col, 0.8 + 0.2 * (1.0 - exp(-(col - 0.8) / 0.2)), step(0.8, col));
+
+  vec2 vq = gl_FragCoord.xy / res - 0.5;
+  col *= 1.0 - dot(vq, vq) * 0.35;
+  col += (hash(gl_FragCoord.xy + fract(time * 7.13) * 100.0) - 0.5) * grain;
+
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+const params = [
+  ['count',     'Лучей',            1, 10,   1],
+  ['width',     'Ширина',           0.01, 1.5, 0.01],
+  ['spread',    'Дисперсия',        0, 6,    0.01],
+  ['fan',       'Веер',             0, 3,    0.01],
+  ['softness',  'Мягкость',         0, 1,    0.01],
+  ['glow',      'Свечение',         0, 1,    0.01],
+  ['angle',     'Угол',             -180, 180, 1],
+  ['curve',     'Изгиб',            -1.5, 1.5, 0.01],
+  ['warp',      'Волна',            0, 1,    0.01],
+  ['len',       'Длина',            0.05, 5, 0.01],
+  ['scatter',   'Разброс',          0, 2,    0.01],
+  ['variety',   'Разнообразие',     0, 1,    0.01],
+  ['intensity', 'Яркость',          0, 5,    0.01],
+  ['sat',       'Насыщенность',     0, 2,    0.01],
+  ['grain',     'Зерно',            0, 0.3,  0.005],
+];
+
+const presets = {
+  'Поток':   { bg: '#2a3447', count: 2, width: 0.25, spread: 4.5, fan: 0.3, softness: 0.5, glow: 0.3, angle: 115, curve: 0.3, warp: 0.2, len: 5, scatter: 0.9, variety: 0.3, intensity: 1.6, sat: 1.3, grain: 0.08 },
+  'Призма':  { bg: '#30333a', count: 1, width: 0.05, spread: 1.8, fan: 1.4, softness: 0.08, glow: 0.15, angle: 112, curve: 0, warp: 0, len: 5, scatter: 0, variety: 0, intensity: 2.5, sat: 1.3, grain: 0.015 },
+  'Зайчики': { bg: '#a9a49d', count: 10, width: 0.04, spread: 2.2, fan: 0, softness: 0.3, glow: 0.3, angle: 18, curve: 0.1, warp: 0.05, len: 0.16, scatter: 1.7, variety: 0.35, intensity: 1.4, sat: 1.4, grain: 0.06 },
+  'Пастель': { bg: '#aeaeae', count: 2, width: 0.3, spread: 1.4, fan: 0.2, softness: 0.3, glow: 0.5, angle: 52, curve: 0, warp: 0.03, len: 5, scatter: 0.7, variety: 0.6, intensity: 1.1, sat: 0.9, grain: 0.03 },
+};
+
+const state = { ...presets['Поток'], seed: 1, animate: true };
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s);
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0, 1); }'));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+const loc = name => gl.getUniformLocation(prog, name);
+const U = Object.fromEntries(['res', 'time', 'seed', 'bg', ...params.map(p => p[0])].map(n => [n, loc(n)]));
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio, 2);
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+addEventListener('resize', resize);
+resize();
+
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+
+let t = 0, last = performance.now();
+function frame(now) {
+  if (state.animate) t += (now - last) / 1000;
+  last = now;
+  gl.uniform2f(U.res, canvas.width, canvas.height);
+  gl.uniform1f(U.time, t);
+  gl.uniform1f(U.seed, state.seed);
+  gl.uniform3fv(U.bg, hex(state.bg));
+  for (const [k] of params) gl.uniform1f(U[k], state[k]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// UI
+const sliders = document.getElementById('sliders');
+const inputs = {};
+for (const [k, label, min, max, step] of params) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<label>${label}</label><output></output><input type="range" min="${min}" max="${max}" step="${step}">`;
+  const input = row.querySelector('input'), out = row.querySelector('output');
+  input.oninput = () => { state[k] = +input.value; out.textContent = input.value; };
+  inputs[k] = { input, out };
+  sliders.appendChild(row);
+}
+const bgc = document.getElementById('bgc');
+bgc.oninput = () => state.bg = bgc.value;
+
+function sync() {
+  for (const k in inputs) { inputs[k].input.value = state[k]; inputs[k].out.textContent = state[k]; }
+  bgc.value = state.bg;
+}
+
+const presetBox = document.getElementById('presets');
+for (const name in presets) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => { Object.assign(state, presets[name]); sync(); };
+  presetBox.appendChild(b);
+}
+
+document.getElementById('seed').onclick = () => state.seed = Math.random() * 100;
+const animBtn = document.getElementById('anim');
+animBtn.onclick = () => { state.animate = !state.animate; animBtn.classList.toggle('on', state.animate); };
+document.getElementById('save').onclick = () => {
+  const a = document.createElement('a');
+  a.download = `linza-${Date.now()}.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+};
+addEventListener('keydown', e => { if (e.key === 'h' || e.key === 'р') document.getElementById('panel').classList.toggle('hidden'); });
+
+sync();
+</script>
+</body>
+</html>
