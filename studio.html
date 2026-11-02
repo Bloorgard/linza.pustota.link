@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linza — световая лаборатория</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500&family=Lora&display=swap">
+<style>
+:root {
+  --ink: #292823;
+  --muted: #66655c;
+  --line: #29282320;
+  --paper: #f5f3ed;
+  --accent: #75786b;
+}
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden; background: #e9e6e0; font: 13px 'Golos Text', sans-serif; color: var(--ink) }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none }
+#bg { z-index: -1 }
+#glass { z-index: 3 }
+#fx { z-index: 4; mix-blend-mode: screen }
+#panel, #toggle { display: none !important }
+
+.home { position: fixed; left: 16px; top: 16px; z-index: 10; font-size: 13px }
+.home a { color: inherit }
+
+button, select, input:not([type=range]) { font: inherit; color: inherit; border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 5px 8px }
+button, select { cursor: pointer }
+button:hover { background: #29282309 }
+button svg { display: block; width: 18px; height: 18px }
+select, input:not([type=range]) { width: 100% }
+input[type=range] { width: 100%; height: 14px; margin: 0; accent-color: var(--accent) }
+
+aside { position: fixed; right: 12px; top: 12px; z-index: 10; width: 248px; max-height: calc(100dvh - 24px); overflow: auto; padding: 10px 14px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px }
+aside.collapsed { width: auto; padding: 6px }
+aside.collapsed > :not(.head), aside.collapsed .head > :not(#collapse) { display: none }
+.head { display: flex; gap: 6px }
+#collapse { padding: 5px; margin-left: auto }
+section { margin-top: 14px }
+h2 { font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; margin: 0 0 6px; color: var(--muted) }
+label { display: flex; justify-content: space-between; margin: 8px 0 3px }
+output { color: var(--muted); font-variant-numeric: tabular-nums }
+section > button, #object > button { margin-top: 8px }
+.toolbar { display: flex; gap: 4px }
+.toolbar button { flex: auto; padding: 5px 4px }
+#selection { margin: 0; color: var(--muted) }
+
+#surface { position: fixed; inset: 0; z-index: 5 }
+.item { position: absolute; touch-action: none; user-select: none; cursor: grab; z-index: 5; display: flex; align-items: center; justify-content: center; font-size: 14px }
+.item:active { cursor: grabbing }
+.item.selected { outline: 1px dashed #79796f; outline-offset: 9px }
+.item[data-m=button], .item[data-m=tag] { border-radius: 35px; padding: 15px 28px }
+.item[data-m=plate] { border-radius: 24px; padding: 28px }
+.item[data-m=text] { font: 44px Lora, serif; letter-spacing: -1.5px }
+.item[data-mat=dark] { background: #33342f; color: white }
+
+@media (max-width: 700px) {
+  aside { left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; max-height: 50dvh }
+  aside.collapsed { left: auto }
+}
+</style>
+<body data-studio="true">
+<svg style="display:none">
+  <symbol id="i-panel-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></symbol>
+  <symbol id="i-panel-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/></symbol>
+</svg>
+<canvas id="bg"></canvas><canvas id="fx"></canvas><canvas id="glass"></canvas>
+<div id="panel"></div><button id="toggle"></button>
+
+<div class="home editor-ui">linza.<a href="https://pustota.link">pustota.link</a></div>
+
+<main id="surface">
+  <div class="item" data-m="text" style="left:13%;top:28%">Softly, in light.</div>
+  <div class="item" data-m="button" style="left:20%;top:49%;width:220px;height:62px">Обсудить задачу</div>
+  <div class="item" data-m="tag" style="left:52%;top:65%">Стекло</div>
+  <div class="item" data-m="plate" style="left:54%;top:26%;width:160px;height:160px">01 / форма</div>
+</main>
+
+<aside class="editor-ui">
+  <div class="head">
+    <button id="animate">Анимация: выкл</button>
+    <button id="png" aria-label="Скачать PNG">PNG</button>
+    <button id="collapse" aria-label="Свернуть панель" aria-expanded="true"><svg><use href="#i-panel-close"/></svg></button>
+  </div>
+  <section>
+    <h2>Добавить элемент</h2>
+    <div class="toolbar">
+      <button data-add="text">Текст</button>
+      <button data-add="button">Кнопка</button>
+      <button data-add="tag">Тег</button>
+      <button data-add="plate">Плашка</button>
+    </div>
+  </section>
+  <section>
+    <h2>Выбранный элемент</h2>
+    <p id="selection">Нажмите на элемент на холсте.</p>
+    <div id="object" hidden>
+      <label for="content">Надпись</label>
+      <input id="content">
+      <label for="material">Материал</label>
+      <select id="material"></select>
+      <button id="remove">Убрать элемент</button>
+    </div>
+  </section>
+  <section>
+    <h2>Свет</h2>
+    <div id="light-controls"></div>
+    <button id="shuffle">Другая композиция</button>
+  </section>
+  <section>
+    <h2>Стекло</h2>
+    <div id="glass-controls"></div>
+  </section>
+</aside>
+
+<script src="lab.js?v=studio-6"></script>
+<script>
+let selected = null, dragFrame = 0;
+const $ = id => document.getElementById(id);
+const surface = $('surface');
+const SCENE = 'linza-studio-scene';
+
+function addItem(m, text, left, top, width, height, mat) {
+  const el = document.createElement('div');
+  el.className = 'item';
+  el.dataset.m = m;
+  el.dataset.mat = mat || state.mat[m];
+  el.textContent = text;
+  el.style.left = left;
+  el.style.top = top;
+  if (width) { el.style.width = width; el.style.height = height; }
+  surface.append(el);
+  return el;
+}
+
+function saveScene() {
+  const items = [...surface.children].map(el => [el.dataset.m, el.textContent, el.style.left, el.style.top, el.style.width, el.style.height, el.dataset.mat]);
+  try { localStorage.setItem(SCENE, JSON.stringify(items)); } catch {}
+}
+
+try {
+  const items = JSON.parse(localStorage.getItem(SCENE));
+  if (items) { surface.replaceChildren(); for (const item of items) addItem(...item); }
+} catch {}
+for (const el of surface.children) el.dataset.mat ||= state.mat[el.dataset.m];
+applyCss();
+
+$('animate').textContent = `Анимация: ${state.speed > 0 ? 'вкл' : 'выкл'}`;
+
+$('collapse').onclick = e => {
+  const collapsed = document.querySelector('aside').classList.toggle('collapsed');
+  const b = e.currentTarget;
+  b.setAttribute('aria-expanded', !collapsed);
+  b.setAttribute('aria-label', collapsed ? 'Развернуть панель' : 'Свернуть панель');
+  b.querySelector('use').setAttribute('href', collapsed ? '#i-panel-open' : '#i-panel-close');
+};
+
+function deselect() {
+  if (selected) selected.classList.remove('selected');
+  selected = null;
+  $('object').hidden = true;
+  $('selection').hidden = false;
+}
+
+$('remove').onclick = () => {
+  selected.remove();
+  deselect();
+  buildMask();
+  saveScene();
+};
+
+function select(el) {
+  if (selected) selected.classList.remove('selected');
+  selected = el;
+  el.classList.add('selected');
+  $('selection').hidden = true;
+  $('object').hidden = false;
+  $('content').value = el.textContent;
+  const mat = $('material');
+  mat.innerHTML = MATERIALS.find(m => m[0] === el.dataset.m)[2].map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  mat.value = el.dataset.mat;
+}
+
+surface.onpointerdown = e => {
+  const el = e.target.closest('.item');
+  if (!el) { deselect(); return; }
+  select(el);
+  const x = e.clientX, y = e.clientY, left = el.offsetLeft, top = el.offsetTop;
+  el.setPointerCapture(e.pointerId);
+  el.onpointermove = ev => {
+    el.style.left = Math.max(0, Math.min(surface.clientWidth - el.offsetWidth, left + ev.clientX - x)) / surface.clientWidth * 100 + '%';
+    el.style.top = Math.max(0, Math.min(surface.clientHeight - el.offsetHeight, top + ev.clientY - y)) / surface.clientHeight * 100 + '%';
+    if (!dragFrame) dragFrame = requestAnimationFrame(() => { dragFrame = 0; buildMask(); });
+  };
+  el.onpointerup = () => { el.onpointermove = null; buildMask(); saveScene(); };
+};
+
+$('content').oninput = e => { selected.textContent = e.target.value; buildMask(); saveScene(); };
+$('material').onchange = e => { selected.dataset.mat = e.target.value; applyCss(); buildMask(); saveScene(); };
+
+function placeFree(el) {
+  const gap = 12, W = surface.clientWidth, H = surface.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
+  const taken = [...surface.children, document.querySelector('aside')].filter(o => o !== el).map(o => o.getBoundingClientRect());
+  for (let row = 0; row < 9; row++) for (let col = 0; col < 9; col++) {
+    const left = (25 + col * 10) % 90, top = (40 + row * 10) % 90;
+    const x = left / 100 * W, y = top / 100 * H;
+    if (x + w > W || y + h > H) continue;
+    if (taken.some(r => x < r.right + gap && x + w + gap > r.left && y < r.bottom + gap && y + h + gap > r.top)) continue;
+    el.style.left = left + '%';
+    el.style.top = top + '%';
+    return;
+  }
+}
+
+for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => {
+  const plate = b.dataset.add === 'plate';
+  const el = addItem(b.dataset.add, b.textContent, '25%', '40%', plate ? '160px' : '', plate ? '130px' : '');
+  placeFree(el);
+  select(el);
+  applyCss();
+  buildMask();
+  saveScene();
+};
+
+const CONTROLS = [
+  ['light-controls', [['intensity', 'Яркость', 0, 2, .05], ['sat', 'Насыщенность', 0, 1, .01], ['spread', 'Расщепление', 0, 3, .05], ['angle', 'Направление', -180, 180, 1]]],
+  ['glass-controls', [['ior', 'Преломление', 1, 1.8, .01], ['frost', 'Матовость', 0, 12, .5], ['rim', 'Блик края', 0, 1, .05]]],
+];
+for (const [target, params] of CONTROLS) for (const [k, title, min, max, step] of params) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<label>${title}<output>${state[k]}</output></label><input aria-label="${title}" type="range" min="${min}" max="${max}" step="${step}" value="${state[k]}">`;
+  wrap.querySelector('input').oninput = e => {
+    state[k] = +e.target.value;
+    wrap.querySelector('output').textContent = e.target.value;
+    save();
+  };
+  $(target).append(wrap);
+}
+
+$('png').onclick = () => {
+  const scale = 2, w = innerWidth, h = innerHeight;
+  const c = document.createElement('canvas');
+  c.width = w * scale; c.height = h * scale;
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.drawImage($('bg'), 0, 0, w, h);
+  ctx.drawImage($('glass'), 0, 0, w, h);
+  ctx.globalCompositeOperation = 'screen';
+  ctx.drawImage($('fx'), 0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+  for (const el of surface.children) {
+    ctx.fillStyle = getComputedStyle(el).backgroundColor;
+    drawShape(ctx, el);
+  }
+  drawText(ctx, 'all');
+  c.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'linza.png';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+};
+
+$('shuffle').onclick = () => { state.seed += 1; save(); };
+$('animate').onclick = e => {
+  const active = state.speed === 0;
+  state.speed = active ? .4 : 0;
+  state.sway = active ? .08 : 0;
+  e.target.textContent = `Анимация: ${active ? 'вкл' : 'выкл'}`;
+  save();
+};
+</script>
+</body>
+</html>

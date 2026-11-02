@@ -1,3 +1,4 @@
+const STUDIO = document.body.dataset.studio === 'true';
 // ---------- параметры ----------
 // rebuild: true — параметр запекается в карту сцены, пересобирается по отпусканию ползунка
 // третий элемент секции — подсказка в панели
@@ -54,7 +55,7 @@ const SECTIONS = [
     ['frost',     'Матовость, px',  0, 30, 0.5],
     ['lens',      'Объём (линза)',  0, 1, 0.01],
     ['lensRefr',  'Искажение фона', 0, 40, 0.5],
-    ['lensEnv',   'Студия в толще', 0, 1, 0.01],
+    ['lensEnv',   'Свет окружения', 0, 1, 0.01],
     ['reflect',   'Отражение',      0, 1, 0.01],
     ['envDark',   'Тёмные зоны студии', 0, 1, 0.01],
     ['irid',      'Плёнка (перелив)', 0, 1, 0.01],
@@ -73,34 +74,47 @@ const MATERIALS = [
   ['image',  'Картинки', [['shadow', 'тень'], ['none', 'нет']]],
 ];
 
+const LEGACY_GLASS = {
+  bevel: 24, glassH: 20, ior: 1.5, disp: 0.4, caustic: 1, causticSoft: 2, absorb: 0.1, tone: 0.08, rimWidth: 4, rim: 1, rimShade: 0.4, rimAmb: 0.6, frost: 6, lens: 1, lensRefr: 12, lensEnv: 0.65, reflect: 0.8, envDark: 0.8, irid: 0,
+};
+const CLEAR_GLASS = {
+  ...LEGACY_GLASS, glassH: 16, disp: 0.22, causticSoft: 1.5, absorb: 0.04,
+  tone: 0, rimWidth: 2, rimShade: 0.3, rimAmb: 0.9, frost: 0,
+  lensRefr: 18, lensEnv: 1, reflect: 1, envDark: 1,
+};
+
 const DEFAULTS = {
   count: 7, width: 0.06, len: 0.22, spread: 2.2, softness: 0.35, glow: 0.35, angle: 20,
   scatter: 1.6, variety: 0.4, curve: 0.1, warp: 0.05, intensity: 1.4, sat: 1.3,
   sway: 0.12, speed: 0.6, parallax: 0.15,
   dim: 0.05, colorAmt: 0.9, addGain: 0.1,
   lightTilt: 27, uiH: 10, linkDir: true, shadowDir: 60, shadowStr: 0.9, shadowDark: 0.25, shadowAmb: 0.12, shadowSoft: 2, textShadow: 0.9,
-  bevel: 24, glassH: 20, ior: 1.5, disp: 0.4, caustic: 1, causticSoft: 2, absorb: 0.1, tone: 0.08, rimWidth: 4, rim: 1, rimShade: 0.4, rimAmb: 0.6, frost: 6, lens: 1, lensRefr: 12, lensEnv: 0.65, reflect: 0.8, envDark: 0.8, irid: 0,
+  ...CLEAR_GLASS,
   fxGain: 0.7, res: 1,
   wall: '#ffffff', seed: 1,
   mat: { text: 'shadow', plate: 'dark', button: 'glass', tag: 'glass', image: 'shadow' },
 };
 
-const STORE = 'linza-lab';
+if (STUDIO) Object.assign(DEFAULTS, { count: 3, scatter: 0.6, len: 0.3, width: 0.09, sat: 0.65, intensity: 0.8, colorAmt: 0.65, addGain: 0.08, dim: 0.06, spread: 1.5, softness: 0.75, glow: 0.7, sway: 0, speed: 0, warp: 0, parallax: 0, wall: '#e9e6e0', rim: 0.3, rimAmb: 0.4, shadowDark: 0.1, shadowAmb: 0.06, reflect: 0.5, envDark: 0.3, mat: { ...DEFAULTS.mat, plate: 'glass' } });
+const STORE = STUDIO ? 'linza-studio' : 'linza-lab';
 let state = structuredClone(DEFAULTS);
 try {
   const saved = JSON.parse(localStorage.getItem(STORE)) || {};
   for (const k in DEFAULTS) if (k in saved) state[k] = k === 'mat' ? { ...DEFAULTS.mat, ...saved.mat } : saved[k];
+  if (Object.entries(LEGACY_GLASS).every(([k, v]) => saved[k] === v)) Object.assign(state, CLEAR_GLASS);
   // раньше вместо наклона была длина тени при высоте 10 px
   if ('shadowLen' in saved && !('lightTilt' in saved)) state.lightTilt = +(Math.atan(saved.shadowLen / 10) * 180 / Math.PI).toFixed(1);
 } catch {}
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} invalidate(); };
 
 // ---------- WebGL ----------
 const glc = document.createElement('canvas');
-const gl = glc.getContext('webgl2', { antialias: false, alpha: false });
+const gl = glc.getContext('webgl2', { antialias: false, premultipliedAlpha: false, depth: false });
 gl.getExtension('EXT_color_buffer_float');
 const bgCtx = document.getElementById('bg').getContext('2d', { alpha: false });
 const fxCtx = document.getElementById('fx').getContext('2d', { alpha: false });
+const glassCtx = document.getElementById('glass').getContext('2d');
+const MAX_TEXTURE_SIZE = gl.getParameter(gl.MAX_TEXTURE_SIZE);
 
 const VS = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0, 1); }`;
@@ -185,51 +199,106 @@ void main() {
   o = vec4(max(mix(vec3(l), sum, sat), 0.0) * intensity, 1.0);
 }`;
 
-// проход 2: каустика. Сетка над стеклом, каждая вершина летит туда, куда попадёт луч
-// после преломления в скруглённой фаске и плоском дне. Яркость = во сколько раз сжался треугольник.
+const GLASS_GLSL = `
+uniform vec4 glassRects[64];
+uniform int glassCount;
+vec2 maskUV(vec2 doc) { return (doc - maskOrigin) / docSize; }
+float thick(vec2 doc) {
+  float cap = clamp((texture(heightTex, maskUV(doc)).r - 0.5) / 0.45, 0.0, 1.0);
+  if (cap <= 0.0) return 0.0;
+  float body = 0.0;
+  for (int i = 0; i < 64; i++) {
+    if (i >= glassCount) break;
+    vec4 r = glassRects[i];
+    vec2 q = (doc - r.xy) / r.zw;
+    if (max(abs(q.x), abs(q.y)) <= 1.0) {
+      body = min(r.z, r.w) * 0.28 * (1.0 - q.x * q.x) * (1.0 - q.y * q.y);
+      break;
+    }
+  }
+  return (bevel * 0.65 + body * lens) * sqrt(max(0.0, 1.0 - (1.0 - cap) * (1.0 - cap)));
+}
+vec2 glassGradient(vec2 doc) {
+  const float e = 0.75;
+  return vec2(thick(doc + vec2(e, 0)) - thick(doc - vec2(e, 0)),
+              thick(doc + vec2(0, e)) - thick(doc - vec2(0, e))) / (2.0 * e);
+}
+float glassIOR(float channel) {
+  return 1.0 + (ior - 1.0) * (1.0 + disp * 0.12 * (channel - 1.0));
+}
+float fresnel(float cosine, float eta) {
+  float c = clamp(cosine, 0.0, 1.0);
+  float sinT2 = eta * eta * (1.0 - c * c);
+  if (sinT2 >= 1.0) return 1.0;
+  float ct = sqrt(1.0 - sinT2);
+  float rs = (eta * c - ct) / max(eta * c + ct, 1e-5);
+  float rp = (c - eta * ct) / max(c + eta * ct, 1e-5);
+  return (rs * rs + rp * rp) * 0.5;
+}
+vec2 glassRay(vec2 css, vec3 incident, vec3 normal, float h, float n, out float transmission) {
+  vec3 inside = refract(incident, normal, 1.0 / n);
+  vec3 outgoing = refract(inside, vec3(0, 0, -1), n);
+  transmission = 0.0;
+  if (inside.z <= 1e-4 || outgoing.z <= 1e-4) return css;
+  transmission = (1.0 - fresnel(dot(-incident, normal), 1.0 / n))
+               * (1.0 - fresnel(inside.z, n));
+  return css + inside.xy / inside.z * h + outgoing.xy / outgoing.z * glassH;
+}`;
+
+// Геометрия переноса кешируется отдельно от цвета движущегося света.
 const CAUSTIC_VS = `#version 300 es
 precision highp float;
 uniform sampler2D heightTex, sharp;
-uniform vec2 view, docSize, grid, tilt, origin, extent;
-uniform float scrollY, bevel, glassH, chanN;
-out vec2 src;
-out float cov;
-
-float height(vec2 doc) {
-  float b = texture(heightTex, doc / docSize).r;
-  return bevel * 0.5 * smoothstep(0.0, 1.0, b);
-}
-
+uniform vec2 docSize, maskOrigin, grid, tilt, origin, extent;
+uniform float bevel, glassH, ior, disp, lens, channelIndex;
+out vec2 destination, src;
+out float coverage, channel;
+${GLASS_GLSL}
 void main() {
-  int q = gl_VertexID / 6, c = gl_VertexID % 6;
-  ivec2 k = c == 0 ? ivec2(0, 0) : c == 1 || c == 3 ? ivec2(1, 0) : c == 4 ? ivec2(1, 1) : ivec2(0, 1);
-  vec2 g = vec2(float(q % int(grid.x) + k.x), float(q / int(grid.x) + k.y)) / grid;
+  int stride = int(grid.x) + 1;
+  vec2 g = vec2(float(gl_VertexID % stride), float(gl_VertexID / stride)) / grid;
   vec2 css = origin + g * extent;
-  vec2 doc = css + vec2(0.0, scrollY);
+  vec2 doc = css;
+  float h = thick(doc), transmission;
+  vec3 incident = normalize(vec3(tilt, 1.0));
+  destination = glassRay(css, incident, normalize(vec3(-glassGradient(doc), -1.0)), h, glassIOR(channelIndex), transmission);
+  src = css + tilt * (glassH + h);
+  coverage = texture(sharp, maskUV(doc)).g * transmission;
+  channel = channelIndex;
+  gl_Position = vec4(0, 0, 0, 1);
+}`;
 
-  float e = 2.5;
-  vec2 gh = vec2(height(doc + vec2(e, 0)) - height(doc - vec2(e, 0)), height(doc + vec2(0, e)) - height(doc - vec2(0, e))) / (2.0 * e);
-  vec3 d = normalize(vec3(tilt, 1.0));            // z — вниз, к стене
-  vec3 r1 = refract(d, normalize(vec3(-gh, -1.0)), 1.0 / chanN);
-  vec3 r2 = refract(r1, vec3(0, 0, -1), chanN);
-  cov = texture(sharp, doc / docSize).g;
-  if (dot(r1, r1) < 0.5 || dot(r2, r2) < 0.5) { cov = 0.0; r2 = d; } // полное внутреннее отражение
-  vec2 land = css + r2.xy * glassH / r2.z;
-
-  src = css;
-  gl_Position = vec4(land.x / view.x * 2.0 - 1.0, 1.0 - land.y / view.y * 2.0, 0, 1);
+const CAUSTIC_CACHED_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 destination;
+layout(location=1) in vec2 source;
+layout(location=2) in float cov;
+layout(location=3) in float channelIndex;
+uniform vec2 view;
+uniform float scrollY;
+out vec2 src;
+out float coverage, channel;
+void main() {
+  vec2 position = destination - vec2(0, scrollY);
+  src = source - vec2(0, scrollY); coverage = cov; channel = channelIndex;
+  gl_Position = vec4(position.x / view.x * 2.0 - 1.0, 1.0 - position.y / view.y * 2.0, 0, 1);
 }`;
 
 const CAUSTIC_FS = `#version 300 es
 precision highp float;
+uniform sampler2D lightTex;
+uniform vec2 view;
 uniform float texScale;
 in vec2 src;
-in float cov;
+in float coverage, channel;
 out vec4 o;
 void main() {
   vec2 a = dFdx(src), b = dFdy(src);
   float density = abs(a.x * b.y - a.y * b.x) * texScale * texScale;
-  o = vec4(vec3(min(cov * density, 12.0)), 1.0);
+  vec2 uv = vec2(src.x / view.x, 1.0 - src.y / view.y);
+  vec3 light = texture(lightTex, uv).rgb;
+  vec3 band = channel < 0.5 ? vec3(1, 0, 0) : channel < 1.5 ? vec3(0, 1, 0) : vec3(0, 0, 1);
+  o = vec4(light * band * min(coverage * density, 12.0), 0.0);
 }`;
 
 // карта высоты стекла: форма, размытая гауссом в float — гладкие наклоны без ступенек
@@ -253,18 +322,19 @@ void main() {
 // проход 3: в полном разрешении. Слева — стена (под контентом), справа — блики (поверх)
 const COMPOSE_FS = `#version 300 es
 precision highp float;
-uniform sampler2D lightTex, shade, sharp, causticTex, heightTex;
-uniform vec2 halfRes, view, docSize, shadowOff, tilt, toLight;
+uniform sampler2D lightTex, shade, sharp, causticTex, heightTex, sceneTex;
+uniform vec2 halfRes, view, docSize, maskOrigin, shadowOff, tilt, toLight;
 uniform float scrollY, glassH, caustic, causticSoft, frost, absorb, fxGain, texScale;
 uniform float tone, rimWidth, rim, rimShade, rimAmb;
-uniform float bevel, disp, lens, lensRefr, lensEnv, reflect, envDark, irid, envAngle, time;
+uniform float bevel, ior, disp, lens, lensRefr, lensEnv, reflect, envDark, irid, envAngle, time, surfaceOnly;
 uniform float dim, colorAmt, addGain, shadowStr, shadowDark, shadowAmb, shadowSoft, textShadow;
 uniform vec3 wall;
 out vec4 o;
 
 vec3 lightAt(vec2 css) { return texture(lightTex, vec2(css.x / view.x, 1.0 - css.y / view.y)).rgb; }
-vec3 S(vec2 doc) { return texture(shade, doc / docSize).rgb; }
-vec3 H(vec2 doc) { return texture(sharp, doc / docSize).rgb; }
+${GLASS_GLSL}
+vec3 S(vec2 doc) { return texture(shade, maskUV(doc)).rgb; }
+vec3 H(vec2 doc) { return texture(sharp, maskUV(doc)).rgb; }
 
 vec3 wallOf(vec3 L) {
   float lum = max(L.r, max(L.g, L.b));
@@ -272,21 +342,91 @@ vec3 wallOf(vec3 L) {
   return mix(wall * (1.0 - dim), wall, lit) * mix(vec3(1.0), L / max(lum, 1e-3), min(colorAmt * lit, 1.0)) + L * addGain;
 }
 
-// толщина стекла: купол по размытой форме
-float thick(vec2 doc) { return bevel * 0.5 * smoothstep(0.0, 1.0, texture(heightTex, doc / docSize).r); }
+vec3 backgroundAt(vec2 css, float blur) {
+  vec4 scene = textureLod(sceneTex, maskUV(css + vec2(0, scrollY)), log2(max(1.0, blur * 1.5)));
+  vec3 light = lightAt(css);
+  vec3 solid = scene.rgb + (scene.a - scene.rgb) * clamp(light * fxGain, 0.0, 1.0);
+  return wallOf(light) * (1.0 - scene.a) + solid;
+}
 
 // процедурная студия: d — куда смотрит луч (длина = насколько косо). Софтбокс со стороны света, второй слабее, тёмный «пол»
 float studio(vec2 d) {
-  float a = atan(d.y, d.x) - envAngle, r = length(d);
-  float base = 0.85 - envDark * 0.8 * smoothstep(0.3, 1.0, r);
-  float box1 = 0.25 * smoothstep(0.6, 0.95, cos(a)) * smoothstep(0.2, 0.6, r);
-  float box2 = 0.5 * smoothstep(0.9, 0.99, cos(a - 2.3)) * smoothstep(0.35, 0.8, r);
-  float stripe = 0.35 * smoothstep(0.96, 1.0, cos(a + 1.8)) * smoothstep(0.5, 0.9, r);
-  return clamp(base + box1 + box2 + stripe, 0.0, 1.5);
+  float cs = cos(envAngle), sn = sin(envAngle);
+  vec2 q = vec2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs);
+  float base = 1.0 - envDark * 0.84 * smoothstep(0.6, 2.2, length(q));
+  float key = (1.0 - smoothstep(0.06, 0.18, abs(q.x - 0.9)))
+            * (1.0 - smoothstep(1.2, 1.9, abs(q.y)));
+  float strip = (1.0 - smoothstep(0.025, 0.08, abs(q.x + q.y * 0.35 + 0.65)))
+              * (1.0 - smoothstep(0.9, 1.6, abs(q.y)));
+  return base + key * 2.2 + strip * 0.9;
 }
 
 vec3 spectrumFilm(float t) {
   return clamp(vec3(abs(t * 6.0 - 3.0) - 1.0, 2.0 - abs(t * 6.0 - 2.0), 2.0 - abs(t * 6.0 - 4.0)), 0.0, 1.0);
+}
+
+vec3 glassAt(vec2 css, vec2 doc, vec3 hc, vec3 L0) {
+  vec3 col = backgroundAt(css, 0.0);
+  vec2 g = glassGradient(doc);
+  vec3 normal = normalize(vec3(-g, -1.0));
+  float h = thick(doc);
+  float steep = clamp(length(g), 0.0, 1.0);
+  float contrast = clamp((ior - 1.0) * 2.0, 0.0, 1.0);
+  vec3 reflected = vec3(0, 0, 1) - 2.0 * normal.z * normal;
+  vec2 envDir = reflected.xy / max(abs(reflected.z), 0.15);
+  vec3 glass;
+  for (int c = 0; c < 3; c++) {
+    float transmission;
+    vec2 behind = glassRay(css, vec3(0, 0, 1), normal, h, glassIOR(float(c)), transmission);
+    behind = css + (behind - css) * lensRefr / 12.0;
+    float background = backgroundAt(behind, frost)[c];
+    float mirror = mix(wall[c], studio(envDir) * wall[c], lensEnv)
+                 + lightAt(css + envDir * 60.0)[c] * lensEnv;
+    float F = 1.0 - transmission;
+    glass[c] = mix(background * exp(-tone * h / 12.0), mirror, F * reflect);
+  }
+  // плёнка: перелив по толщине и наклону, сильнее у края
+  vec3 film = spectrumFilm(fract(thick(doc) * 0.09 + dot(g, vec2(0.8, 0.5)) * 0.5 + time * 0.03));
+  glass = mix(glass, glass * (0.55 + film * 0.9), irid * (0.3 + steep));
+  // зайчик, прошедший сквозь край, вспыхивает в толще
+  glass += L0 * steep * 0.1 * contrast;
+  col = mix(col, glass, hc.g * lens);
+  vec2 grad = vec2(H(doc + vec2(1, 0)).b - H(doc - vec2(1, 0)).b, H(doc + vec2(0, 1)).b - H(doc - vec2(0, 1)).b);
+  float aa = max(fwidth(hc.b), 0.01);
+  float edge = smoothstep(0.48 - aa, 0.52 + aa, hc.b) * (1.0 - smoothstep(0.68, 0.86, hc.b));
+  float facing = dot(-normalize(grad + 1e-6), toLight);
+  float l0 = max(L0.r, max(L0.g, L0.b));
+  vec3 tint = mix(vec3(1.0), L0 / max(l0, 1e-3), min(l0, 1.0) * 0.6);
+  float hl = contrast * rim * edge * (0.02 + 0.98 * pow(max(facing, 0.0), 4.0)) * mix(min(l0 * 2.0, 1.0), 1.0, rimAmb);
+  col = mix(col, tint, clamp(hl, 0.0, 1.0));
+  col *= 1.0 - clamp(contrast * rimShade * edge * max(-facing, 0.0), 0.0, 1.0) * 0.6;
+  return col;
+}
+
+vec3 floorAt(vec2 css, vec2 doc, vec3 L0) {
+  vec3 m = S(doc - shadowOff);
+  vec2 entry = doc - tilt * glassH;
+  float gBlock = S(doc - tilt * (glassH + thick(entry))).b;
+  float cr = (causticSoft + shadowSoft * 0.5) * 0.66;
+  float lod = log2(max(1.0, cr * texScale * 3.0));
+  vec3 caust = vec3(0.0);
+  if (caustic > 0.0 && shadowStr > 0.0) {
+    for (int i = 0; i < 4; i++) {
+      vec2 offset = vec2(float(i % 2) * 2.0 - 1.0, float(i / 2) * 2.0 - 1.0) * cr * 0.75;
+      vec2 samplePos = css + offset;
+      caust += textureLod(causticTex, vec2(samplePos.x / view.x, 1.0 - samplePos.y / view.y), lod).rgb * 0.25;
+    }
+  }
+  vec3 transmitted = mix(L0 * gBlock, caust, caustic) * (1.0 - absorb);
+  vec3 L = L0 * (1.0 - gBlock * shadowStr) + transmitted * shadowStr;
+  float occl = max(m.r * textShadow, m.g) * shadowStr;
+  L *= 1.0 - occl;
+  vec3 lost = clamp((L0 - L) / max(L0, vec3(0.25)), 0.0, 1.0);
+  vec3 focused = max(L - L0, 0.0);
+  float f0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
+  float glassOcclusion = gBlock * shadowStr * (1.0 - (1.0 - absorb) * pow(1.0 - f0, 2.0));
+  return (wallOf(L0) * (1.0 - lost * shadowDark) + focused * addGain)
+       * (1.0 - max(occl, glassOcclusion) * shadowAmb);
 }
 
 void main() {
@@ -294,88 +434,17 @@ void main() {
   vec2 fc = vec2(fx ? gl_FragCoord.x - halfRes.x : gl_FragCoord.x, gl_FragCoord.y);
   vec2 css = vec2(fc.x, halfRes.y - fc.y) / halfRes * view;
   vec2 doc = css + vec2(0.0, scrollY);
-
-  if (!fx) {
-    // стена получает свет, прошедший мимо (или сквозь) элементы, висящие над ней
-    vec2 q = doc - shadowOff;
-    vec3 m = S(q);
-    // матовое стекло сверху размывает то, что под ним
-    float fr = H(doc).g * frost;
-    vec3 L0 = lightAt(css);
-    if (fr > 0.0) {
-      L0 = vec3(0.0);
-      for (int i = 0; i < 9; i++) L0 += lightAt(css + vec2(float(i % 3) - 1.0, float(i / 3) - 1.0) * fr) / 9.0;
-    }
-    // прямой свет перекрыт стеклом там, где луч к этой точке прошёл бы через него;
-    // прошедший сквозь стекло свет лёг в каустику
-    float gBlock = S(doc - tilt * glassH).b;
-    // размытие берёт уже усреднённый mip-уровень, иначе тонкие фокусные линии рассыпаются в точки
-    float cr = (causticSoft + shadowSoft * 0.5 + fr) * 0.66;
-    float lod = log2(max(1.0, cr * texScale));
-    vec3 caust = vec3(0.0);
-    for (int i = 0; i < 9; i++) {
-      vec2 p9 = css + vec2(float(i % 3) - 1.0, float(i / 3) - 1.0) * cr;
-      caust += textureLod(causticTex, vec2(p9.x / view.x, 1.0 - p9.y / view.y), lod).rgb * (i == 4 ? 0.2 : 0.1);
-    }
-    vec3 L = L0 * mix(vec3(1.0), (1.0 - gBlock) + mix(vec3(gBlock), caust, caustic) * (1.0 - absorb), shadowStr);
-
-    float occl = max(m.r * textShadow, m.g) * shadowStr;
-    L *= 1.0 - occl;
-    // тень = сколько света отсюда ушло (заслонил элемент или увело стекло)
-    float blocked = clamp(max(L0.r, max(L0.g, L0.b)) - max(L.r, max(L.g, L.b)), 0.0, 1.0);
-
-    float lum = max(L.r, max(L.g, L.b));
-    float lit = smoothstep(0.0, 0.6, lum);
-    vec3 chroma = L / max(lum, 1e-3);
-    vec3 col = mix(wall * (1.0 - dim), wall, lit) * mix(vec3(1.0), chroma, min(colorAmt * lit, 1.0)) + L * addGain;
-    col *= (1.0 - blocked * shadowDark) * (1.0 - max(occl, gBlock * shadowStr * 0.5) * shadowAmb);
-
-    // фаска стекла: тонкая кромка внутри края. Тело стекла чуть темнее стены — иначе блику некуда светлеть.
-    // Сторона к свету бликует (ярче и в цвет зайчика), обратная темнеет
-    vec3 hc = H(doc);
-    if (hc.g > 0.0) {
-      // объём: наклон купола искажает то, что позади, а на крутом краю лучи уходят вбок и видят студию.
-      // У каждого канала свой показатель преломления — отсюда радужная бахрома на переходах светлого и тёмного
-      vec2 g = vec2(thick(doc + vec2(1.5, 0)) - thick(doc - vec2(1.5, 0)), thick(doc + vec2(0, 1.5)) - thick(doc - vec2(0, 1.5))) / 3.0;
-      // купол пологий (наклон у края ~0.4) — для студии и Френеля усиливаем кривизну
-      vec2 gs = g * 2.5;
-      float steep = clamp(length(gs), 0.0, 1.0);
-      float cosT = inversesqrt(1.0 + dot(gs, gs));
-      float F = 0.04 + 0.96 * pow(1.0 - cosT, 3.0);
-      vec3 glass;
-      for (int c = 0; c < 3; c++) {
-        float k = 1.0 + disp * 0.35 * (float(c) - 1.0);
-        float behind = wallOf(lightAt(css - g * lensRefr * k))[c];
-        // окружение = студия (тёмные зоны) + настоящий свет зайчиков вокруг: край отражает и преломляет
-        // то, что лежит в стороне, куда он наклонён, — блик бежит за зайчиком
-        float through = studio(gs * 0.8 * k) * wall[c] + lightAt(css + gs * k * 60.0)[c] * 0.6;
-        float mirror = studio(-gs * 1.2 * k) * wall[c] + lightAt(css - gs * k * 90.0)[c] * 1.2;
-        glass[c] = mix(mix(behind, through, steep * lensEnv), mirror, F * reflect);
-      }
-      // плёнка: перелив по толщине и наклону, сильнее у края
-      vec3 film = spectrumFilm(fract(thick(doc) * 0.09 + dot(gs, vec2(0.8, 0.5)) * 0.5 + time * 0.03));
-      glass = mix(glass, glass * (0.55 + film * 0.9), irid * (0.3 + steep));
-      // зайчик, прошедший сквозь край, вспыхивает в толще
-      glass += L0 * steep * 0.35;
-      col = mix(col, glass, hc.g * lens);
-      col *= 1.0 - tone * hc.g;
-      vec2 grad = vec2(H(doc + vec2(1, 0)).b - H(doc - vec2(1, 0)).b, H(doc + vec2(0, 1)).b - H(doc - vec2(0, 1)).b);
-      float edge = smoothstep(0.5, 0.6, hc.b) * (1.0 - smoothstep(0.68, 0.9, hc.b)) * hc.g;
-      float facing = dot(-normalize(grad + 1e-6), toLight);
-      float l0 = max(L0.r, max(L0.g, L0.b));
-      vec3 tint = mix(vec3(1.0), L0 / max(l0, 1e-3), min(l0, 1.0) * 0.6);
-      float hl = rim * edge * pow(max(facing, 0.0), 2.0) * mix(min(l0 * 2.0, 1.0), 1.0, rimAmb);
-      col = mix(col, tint, clamp(hl, 0.0, 1.0));
-      col *= 1.0 - clamp(rimShade * edge * max(-facing, 0.0), 0.0, 1.0) * 0.6;
-    }
-    o = vec4(col, 1.0);
+  vec3 hc = H(doc);
+  if (surfaceOnly > 0.5) {
+    o = hc.g > 0.0 ? vec4(glassAt(css, doc, hc, lightAt(css)), hc.g) : vec4(0);
+  } else if (fx) {
+    o = vec4(lightAt(css) * hc.r * (1.0 - hc.g) * fxGain, 1.0);
   } else {
-    // свет на тёмных элементах
-    o = vec4(lightAt(css) * H(doc).r * fxGain, 1.0);
+    o = vec4(floorAt(css, doc, lightAt(css)), 1.0);
   }
 }`;
 
-function program(fs, vs = VS) {
+function program(fs, vs = VS, varyings) {
   const p = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
     const s = gl.createShader(type);
@@ -384,7 +453,9 @@ function program(fs, vs = VS) {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s);
     gl.attachShader(p, s);
   }
+  if (varyings) gl.transformFeedbackVaryings(p, varyings, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw gl.getProgramInfoLog(p);
   const u = {};
   for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
     const name = gl.getActiveUniform(p, i).name;
@@ -394,9 +465,20 @@ function program(fs, vs = VS) {
 }
 const lightProg = program(LIGHT_FS);
 const composeProg = program(COMPOSE_FS);
-const causticProg = program(CAUSTIC_FS, CAUSTIC_VS);
+const causticGeometryProg = program('#version 300 es\nprecision highp float; out vec4 o; void main() { o = vec4(0); }', CAUSTIC_VS, ['destination', 'src', 'coverage', 'channel']);
+const causticProg = program(CAUSTIC_FS, CAUSTIC_CACHED_VS);
 const blurProg = program(BLUR_FS);
-gl.bindVertexArray(gl.createVertexArray());
+const emptyVao = gl.createVertexArray();
+const causticVao = gl.createVertexArray(), causticBuffer = gl.createBuffer(), causticIndexBuffer = gl.createBuffer();
+const causticFeedback = gl.createTransformFeedback();
+gl.bindVertexArray(causticVao);
+gl.bindBuffer(gl.ARRAY_BUFFER, causticBuffer);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, causticIndexBuffer);
+for (const [index, size, offset] of [[0, 2, 0], [1, 2, 8], [2, 1, 16], [3, 1, 20]]) {
+  gl.enableVertexAttribArray(index);
+  gl.vertexAttribPointer(index, size, gl.FLOAT, false, 24, offset);
+}
+gl.bindVertexArray(emptyVao);
 
 function texture() {
   const t = gl.createTexture();
@@ -408,16 +490,17 @@ function texture() {
   return t;
 }
 const shadeTex = texture(), sharpTex = texture(), lightTex = texture(), causticTex = texture();
-const heightTex = texture(), heightTmp = texture(), heightFb = gl.createFramebuffer();
+const heightTex = texture(), heightTmp = texture(), sceneTex = texture(), heightFb = gl.createFramebuffer();
 gl.bindTexture(gl.TEXTURE_2D, causticTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+gl.bindTexture(gl.TEXTURE_2D, sceneTex);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
 const lightFb = gl.createFramebuffer(), causticFb = gl.createFramebuffer();
 
 // ---------- карта сцены ----------
 // shade: R — текст (размыт по тени), G — непрозрачное (размыто по тени), B — стекло (размыто по фаске)
 // sharp: R — непрозрачное, G — стекло. Всё в координатах документа, 1 px = 1 css px.
-let docSize = [1, 1];
-
+let docSize = [1, 1], maskOrigin = [0, 0], maskPadding = 256, maskVersion = 0;
 function layer(w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -437,23 +520,31 @@ function drawShape(ctx, el) {
   ctx.fill();
 }
 
-function drawText(ctx) {
+const matOf = el => el.dataset.mat || state.mat[el.dataset.m];
+
+function drawText(ctx, backdrop = false) {
   const range = document.createRange();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       const p = n.parentElement;
-      if (!n.nodeValue.trim() || p.closest('#panel, #toggle, script, style')) return NodeFilter.FILTER_REJECT;
+      if (!n.nodeValue.trim() || p.closest('#panel, #toggle, .editor-ui, script, style')) return NodeFilter.FILTER_REJECT;
       const g = p.closest('[data-m]');
-      return g && state.mat[g.dataset.m] !== 'glass' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      const glass = p.closest('[data-glass]');
+      if (backdrop) return glass && backdrop !== 'all' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      return g && !['glass', 'shadow'].includes(matOf(g)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     },
   });
   ctx.textBaseline = 'alphabetic';
   for (let node; (node = walker.nextNode());) {
+    const parentRect = node.parentElement.getBoundingClientRect();
+    if (parentRect.bottom + scrollY < maskOrigin[1] || parentRect.top + scrollY > maskOrigin[1] + docSize[1]) continue;
     const cs = getComputedStyle(node.parentElement);
+    if (backdrop) ctx.fillStyle = cs.color;
     ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
     const upper = cs.textTransform === 'uppercase';
     const fm = ctx.measureText('Hg');
     const asc = fm.fontBoundingBoxAscent, desc = fm.fontBoundingBoxDescent;
+    ctx.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
     for (const m of node.nodeValue.matchAll(/[^\s-]+-?/g)) {
       range.setStart(node, m.index);
       range.setEnd(node, m.index + m[0].length);
@@ -488,28 +579,65 @@ function combine(w, h, parts) {
   return out;
 }
 
-let glassEls = [];
+let glassEls = [], glassRects = new Float32Array(0), documentHeight = 0;
+
+function requiredPadding() {
+  const slope = Math.tan(state.lightTilt * Math.PI / 180);
+  return Math.ceil(Math.max(256, (state.glassH + state.bevel * 0.5) * slope + state.lensRefr * 3 + state.shadowSoft * 3));
+}
 
 function buildMask() {
   glassEls = [];
   const de = document.documentElement;
-  docSize = [de.clientWidth, de.scrollHeight];
-  const [w, h] = docSize;
+  documentHeight = de.scrollHeight;
+  maskPadding = requiredPadding();
+  const w = de.clientWidth;
+  const h = Math.min(documentHeight, Math.ceil(innerHeight + maskPadding * 2), MAX_TEXTURE_SIZE);
+  maskOrigin = [0, Math.floor(Math.max(0, Math.min(scrollY - maskPadding, documentHeight - h)))];
+  docSize = [w, h];
   const [text, tctx] = layer(w, h), [solid, sctx] = layer(w, h), [glass, gctx] = layer(w, h);
+  const [scene, sceneCtx] = layer(w, h);
+  for (const ctx of [tctx, sctx, gctx, sceneCtx]) ctx.translate(-maskOrigin[0], -maskOrigin[1]);
 
   for (const el of document.querySelectorAll('[data-m]')) {
-    const mat = state.mat[el.dataset.m];
-    if (mat !== 'none') drawShape(mat === 'glass' ? gctx : sctx, el);
-    if (mat === 'glass') glassEls.push(el.matches('img') ? el : el.querySelector('[data-shape]') || el);
+    const mat = matOf(el);
+    const shape = el.matches('img') ? el : el.querySelector('[data-shape]') || el;
+    const r = shape.getBoundingClientRect();
+    if (mat === 'glass') glassEls.push({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height });
+    if (r.bottom + scrollY < maskOrigin[1] || r.top + scrollY > maskOrigin[1] + h) continue;
+    if (mat !== 'none' && el.dataset.m !== 'text') drawShape(mat === 'glass' ? gctx : sctx, el);
   }
-  if (state.mat.text === 'shadow') drawText(tctx);
+  for (const el of document.querySelectorAll('[data-m], img')) {
+    if (el.closest('[data-glass]')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom + scrollY < maskOrigin[1] || r.top + scrollY > maskOrigin[1] + h) continue;
+    sceneCtx.fillStyle = getComputedStyle(el).backgroundColor;
+    drawShape(sceneCtx, el);
+  }
+  drawText(sceneCtx, true);
+  if (STUDIO || state.mat.text === 'shadow') drawText(tctx);
 
+  glassRects = new Float32Array(glassEls.filter(r => r.y + r.height >= maskOrigin[1] && r.y <= maskOrigin[1] + h).slice(0, 64)
+    .flatMap(r => [r.x + r.width / 2, r.y + r.height / 2, r.width / 2, r.height / 2]));
+
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  upload(sceneTex, scene);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
   upload(shadeTex, combine(w, h, [[text, '#f00', state.shadowSoft], [solid, '#0f0', state.shadowSoft], [glass, '#00f', state.shadowSoft]]));
   upload(sharpTex, combine(w, h, [[solid, '#f00', 0], [glass, '#0f0', 0], [glass, '#00f', state.rimWidth / 2]]));
   buildHeight();
+  maskVersion++;
+  invalidate();
 }
 
-// размытие в полном разрешении документа: σ = скругление / 2, 33 отсчёта покрывают ±2.7σ
+function maskNeedsUpdate() {
+  return requiredPadding() > maskPadding || document.documentElement.scrollHeight !== documentHeight
+    || (maskOrigin[1] > 0 && scrollY < maskOrigin[1] + maskPadding * 0.5)
+    || (maskOrigin[1] + docSize[1] < documentHeight && scrollY + innerHeight > maskOrigin[1] + docSize[1] - maskPadding * 0.5);
+}
+
+// Размытие видимой области: σ = скругление / 5, 33 отсчёта покрывают ±2.7σ.
 const HEIGHT_RES = 1;
 function buildHeight() {
   const w = Math.ceil(docSize[0] * HEIGHT_RES), h = Math.ceil(docSize[1] * HEIGHT_RES);
@@ -518,7 +646,7 @@ function buildHeight() {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.HALF_FLOAT, null);
   }
   // два одинаковых прохода (σ/√2 каждый): второй гасит рябь от редких отсчётов первого
-  const step = Math.max(0.25, state.bevel * 0.5 * HEIGHT_RES / 6 / Math.SQRT2);
+  const step = Math.max(0.25, state.bevel * 0.2 * HEIGHT_RES / 6 / Math.SQRT2);
   gl.useProgram(blurProg.p);
   gl.viewport(0, 0, w, h);
   gl.bindFramebuffer(gl.FRAMEBUFFER, heightFb);
@@ -535,18 +663,23 @@ function buildHeight() {
     gl.uniform2f(blurProg.u.size, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
 // ---------- кадр ----------
-const LIGHT_RES = 0.35, CAUSTIC_RES = 0.5, CELL = 3;
-let W = 0, H = 0, LW = 0, LH = 0, CW = 0, CH = 0;
+const LIGHT_RES = 0.35, CAUSTIC_RES = 1, CELL = 2;
+let W = 0, H = 0, GW = 0, GH = 0, LW = 0, LH = 0, CW = 0, CH = 0;
 function resize() {
-  W = Math.ceil(innerWidth * state.res);
-  H = Math.ceil(innerHeight * state.res);
+  const scale = Math.min(state.res, MAX_TEXTURE_SIZE / (innerWidth * 2), MAX_TEXTURE_SIZE / innerHeight);
+  W = Math.ceil(innerWidth * scale);
+  H = Math.ceil(innerHeight * scale);
   LW = Math.ceil(innerWidth * LIGHT_RES);
   LH = Math.ceil(innerHeight * LIGHT_RES);
-  glc.width = W * 2; glc.height = H;
+  const glassScale = Math.min(scale * Math.min(devicePixelRatio, 2), 2, MAX_TEXTURE_SIZE / innerWidth, MAX_TEXTURE_SIZE / innerHeight);
+  GW = Math.ceil(innerWidth * glassScale); GH = Math.ceil(innerHeight * glassScale);
+  glc.width = Math.max(W * 2, GW); glc.height = Math.max(H, GH);
   for (const ctx of [bgCtx, fxCtx]) { ctx.canvas.width = W; ctx.canvas.height = H; }
+  glassCtx.canvas.width = GW; glassCtx.canvas.height = GH;
   CW = Math.ceil(innerWidth * CAUSTIC_RES);
   CH = Math.ceil(innerHeight * CAUSTIC_RES);
   for (const [tex, fb, w, h] of [[lightTex, lightFb, LW, LH], [causticTex, causticFb, CW, CH]]) {
@@ -555,6 +688,8 @@ function resize() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
   }
+  geometryKey = lightKey = causticKey = '';
+  invalidate();
 }
 
 function bindTextures(prog, list) {
@@ -577,11 +712,27 @@ function setUniforms(u, extra) {
   }
 }
 
+function setGlassBounds(prog) {
+  gl.uniform1i(prog.u.glassCount, glassRects.length / 4);
+  if (glassRects.length) gl.uniform4fv(prog.u['glassRects[0]'], glassRects);
+}
+
 // инструменты настройки — не сохраняются
 const tools = { paused: false, cursor: false };
 let clock = 0, lastNow = 0, mouse = null;
-addEventListener('pointermove', e => { mouse = [e.clientX, e.clientY]; });
-document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
+let dirty = true, sceneReady = false, frameRequest = 0;
+let geometryKey = '', lightKey = '', causticKey = '', causticVertices = 0, causticIndices = 0, causticCapacity = 0;
+
+function invalidate() {
+  dirty = true;
+  if (sceneReady && !frameRequest) frameRequest = requestAnimationFrame(frame);
+}
+addEventListener('pointermove', e => {
+  mouse = [e.clientX, e.clientY];
+  if (tools.cursor) invalidate();
+});
+document.documentElement.addEventListener('pointerleave', () => { mouse = null; if (tools.cursor) invalidate(); });
+addEventListener('scroll', invalidate, { passive: true });
 
 // направление света: вдоль оси зайчиков (вниз, свет сверху) или своё
 function lightDir() {
@@ -591,70 +742,141 @@ function lightDir() {
   return a;
 }
 
+function buildCausticGeometry(common, tilt) {
+  const visible = glassEls.map(r => {
+    const top = Math.max(r.y, maskOrigin[1]), bottom = Math.min(r.y + r.height, maskOrigin[1] + docSize[1]);
+    return { ...r, y: top, height: bottom - top };
+  }).filter(r => r.height > 0).map(r => ({ ...r, grid: [Math.ceil(r.width / CELL), Math.ceil(r.height / CELL)] }));
+  causticVertices = visible.reduce((sum, r) => sum + (r.grid[0] + 1) * (r.grid[1] + 1) * 3, 0);
+  causticIndices = visible.reduce((sum, r) => sum + r.grid[0] * r.grid[1] * 18, 0);
+  if (!causticVertices) return;
+  const indices = new Uint32Array(causticIndices);
+  let offset = 0, base = 0;
+  for (const { grid: [cols, rows] } of visible) {
+    for (let c = 0; c < 3; c++) {
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const a = base + y * (cols + 1) + x, b = a + 1, d = a + cols + 1;
+        indices[offset++] = a; indices[offset++] = b; indices[offset++] = d;
+        indices[offset++] = b; indices[offset++] = d + 1; indices[offset++] = d;
+      }
+      base += (cols + 1) * (rows + 1);
+    }
+  }
+  gl.bindVertexArray(causticVao);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, causticIndexBuffer);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(emptyVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, causticBuffer);
+  if (causticVertices > causticCapacity) {
+    causticCapacity = causticVertices;
+    gl.bufferData(gl.ARRAY_BUFFER, causticCapacity * 24, gl.DYNAMIC_COPY);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.useProgram(causticGeometryProg.p);
+  setUniforms(causticGeometryProg.u, { ...common, docSize, maskOrigin, tilt });
+  setGlassBounds(causticGeometryProg);
+  bindTextures(causticGeometryProg, [[heightTex, 'heightTex'], [sharpTex, 'sharp']]);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, causticFeedback);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, causticBuffer);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS);
+  for (const r of visible) {
+    const grid = r.grid;
+    gl.uniform2f(causticGeometryProg.u.origin, r.x, r.y);
+    gl.uniform2f(causticGeometryProg.u.extent, r.width, r.height);
+    gl.uniform2fv(causticGeometryProg.u.grid, grid);
+    for (let c = 0; c < 3; c++) {
+      gl.uniform1f(causticGeometryProg.u.channelIndex, c);
+      gl.drawArrays(gl.POINTS, 0, (grid[0] + 1) * (grid[1] + 1));
+    }
+  }
+  gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+}
+
 function frame(now) {
-  if (!tools.paused) clock += Math.min(now - lastNow, 100);
+  frameRequest = 0;
+  const animated = !tools.paused && (state.speed > 0 || state.warp > 0 || state.irid > 0);
+  if (!dirty && !animated) return;
+  if (!tools.paused && lastNow) clock += Math.min(now - lastNow, 100);
   lastNow = now;
+  if (maskNeedsUpdate()) buildMask();
   const common = { view: [innerWidth, innerHeight], scrollY, time: clock / 1000 };
-  const cursorOn = tools.cursor && mouse ? 1 : 0;
-  const cursor = mouse ? [(mouse[0] - innerWidth / 2) / innerHeight, (innerHeight / 2 - mouse[1] + scrollY * state.parallax) / innerHeight] : [0, 0];
+  const lightCommon = { ...common, time: state.speed > 0 || state.warp > 0 ? common.time : 0 };
+  const point = tools.cursor ? mouse : null;
+  const cursorOn = point ? 1 : 0;
+  const cursor = point ? [(point[0] - innerWidth / 2) / innerHeight, (innerHeight / 2 - point[1] + scrollY * state.parallax) / innerHeight] : [0, 0];
+  const nextLightKey = JSON.stringify([LW, LH, lightCommon, cursorOn, cursorOn ? cursor : null, ...Object.keys(lightProg.u).map(k => state[k])]);
+  if (nextLightKey !== lightKey) {
+    gl.bindVertexArray(emptyVao);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb);
+    gl.viewport(0, 0, LW, LH);
+    gl.useProgram(lightProg.p);
+    setUniforms(lightProg.u, { ...lightCommon, size: [LW, LH], cursorOn, cursor });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    lightKey = nextLightKey;
+  }
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb);
-  gl.viewport(0, 0, LW, LH);
-  gl.useProgram(lightProg.p);
-  setUniforms(lightProg.u, { ...common, size: [LW, LH], cursorOn, cursor });
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-  // наклон света общий; тень сдвигается на высоту × tg(наклона)
   const sd = lightDir();
   const slope = Math.tan(state.lightTilt * Math.PI / 180);
   const tilt = [Math.cos(sd) * slope, Math.sin(sd) * slope];
   const shadowOff = tilt.map(v => v * state.uiH);
-
-  gl.bindFramebuffer(gl.FRAMEBUFFER, causticFb);
-  gl.viewport(0, 0, CW, CH);
-  gl.clearColor(0, 0, 0, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(causticProg.p);
-  setUniforms(causticProg.u, { ...common, docSize, tilt, texScale: CAUSTIC_RES });
-  bindTextures(causticProg, [[heightTex, 'heightTex'], [sharpTex, 'sharp']]);
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE);
-  // свет от стекла улетает максимум на высоту × наклон + скругление — с таким запасом проверяем видимость
-  const reach = state.glassH * Math.hypot(...tilt) * 2 + state.bevel;
-  for (const el of glassEls) {
-    const r = el.getBoundingClientRect();
-    if (r.bottom < -reach || r.top > innerHeight + reach || r.right < -reach || r.left > innerWidth + reach) continue;
-    const grid = [Math.ceil(r.width / CELL), Math.ceil(r.height / CELL)];
-    gl.uniform2f(causticProg.u.origin, r.left, r.top);
-    gl.uniform2f(causticProg.u.extent, r.width, r.height);
-    gl.uniform2fv(causticProg.u.grid, grid);
-    for (let c = 0; c < 3; c++) {
-      gl.colorMask(c === 0, c === 1, c === 2, false);
-      gl.uniform1f(causticProg.u.chanN, state.ior * (1 + state.disp * 0.06 * (c - 1)));
-      gl.drawArrays(gl.TRIANGLES, 0, grid[0] * grid[1] * 6);
-    }
+  const causticOn = state.caustic > 0 && state.shadowStr > 0 && glassEls.length > 0;
+  const nextGeometryKey = JSON.stringify([maskVersion, tilt, state.glassH, state.bevel, state.ior, state.disp, state.lens]);
+  if (causticOn && nextGeometryKey !== geometryKey) {
+    buildCausticGeometry(common, tilt);
+    geometryKey = nextGeometryKey;
   }
-  gl.colorMask(true, true, true, true);
-  gl.disable(gl.BLEND);
-  gl.bindTexture(gl.TEXTURE_2D, causticTex);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  const nextCausticKey = JSON.stringify(causticOn ? [lightKey, geometryKey] : [false]);
+  if (nextCausticKey !== causticKey) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, causticFb);
+    gl.viewport(0, 0, CW, CH);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (causticOn && causticVertices) {
+      gl.useProgram(causticProg.p);
+      setUniforms(causticProg.u, { ...common, texScale: CAUSTIC_RES });
+      bindTextures(causticProg, [[lightTex, 'lightTex']]);
+      gl.bindVertexArray(causticVao);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.drawElements(gl.TRIANGLES, causticIndices, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.BLEND);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, causticTex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    causticKey = nextCausticKey;
+  }
 
+  gl.bindVertexArray(emptyVao);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, W * 2, H);
+  const fxOn = state.fxGain > 0;
+  gl.viewport(0, 0, fxOn ? W * 2 : W, H);
   gl.useProgram(composeProg.p);
   const toLight = [-Math.cos(sd), -Math.sin(sd)];
-  // студия развёрнута к источнику света
   const envAngle = Math.atan2(toLight[1], toLight[0]);
-  setUniforms(composeProg.u, { ...common, halfRes: [W, H], docSize, shadowOff, tilt, toLight, envAngle, wall: hex(state.wall), texScale: CAUSTIC_RES });
-  bindTextures(composeProg, [[lightTex, 'lightTex'], [shadeTex, 'shade'], [sharpTex, 'sharp'], [causticTex, 'causticTex'], [heightTex, 'heightTex']]);
+  setUniforms(composeProg.u, { ...common, halfRes: [W, H], docSize, maskOrigin, shadowOff, tilt, toLight, envAngle, wall: hex(state.wall), texScale: CAUSTIC_RES, surfaceOnly: 0, caustic: causticOn ? state.caustic : 0 });
+  setGlassBounds(composeProg);
+  bindTextures(composeProg, [[lightTex, 'lightTex'], [shadeTex, 'shade'], [sharpTex, 'sharp'], [causticTex, 'causticTex'], [heightTex, 'heightTex'], [sceneTex, 'sceneTex']]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-  bgCtx.drawImage(glc, 0, 0, W, H, 0, 0, W, H);
-  // слой бликов смешивается со всей страницей — прячем, когда он пустой
-  const fxOn = state.fxGain > 0;
+  bgCtx.drawImage(glc, 0, glc.height - H, W, H, 0, 0, W, H);
   fxCtx.canvas.style.display = fxOn ? '' : 'none';
-  if (fxOn) fxCtx.drawImage(glc, W, 0, W, H, 0, 0, W, H);
-  requestAnimationFrame(frame);
+  if (fxOn) fxCtx.drawImage(glc, W, glc.height - H, W, H, 0, 0, W, H);
+
+  const surfaceOn = glassEls.some(r => r.y + r.height > scrollY && r.y < scrollY + innerHeight);
+  glassCtx.canvas.style.display = surfaceOn ? '' : 'none';
+  if (surfaceOn) {
+    gl.viewport(0, 0, GW, GH);
+    gl.uniform2f(composeProg.u.halfRes, GW, GH);
+    gl.uniform1f(composeProg.u.surfaceOnly, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    glassCtx.clearRect(0, 0, GW, GH);
+    glassCtx.drawImage(glc, 0, glc.height - GH, GW, GH, 0, 0, GW, GH);
+  }
+  dirty = false;
+  if (animated && !frameRequest) frameRequest = requestAnimationFrame(frame);
 }
 
 // ---------- панель ----------
@@ -663,6 +885,7 @@ const panel = document.getElementById('panel');
 function applyCss() {
   for (const [group] of MATERIALS) document.body.dataset[group] = state.mat[group];
   document.documentElement.style.background = state.wall;
+  for (const el of document.querySelectorAll('[data-m]')) el.toggleAttribute('data-glass', matOf(el) === 'glass');
 }
 
 function buildPanel() {
@@ -689,6 +912,7 @@ function buildPanel() {
     const det = document.createElement('details');
     det.open = title === 'Свет';
     det.innerHTML = `<summary>${title}</summary>${note ? `<div class="note">${note}</div>` : ''}`;
+    if (title === 'Стекло') det.insertAdjacentHTML('beforeend', '<div class="btns"><button data-a="clear">Сбросить настройки стекла</button></div>');
     for (const [k, label, min, max, step, rebuild] of params) {
       const row = document.createElement('div');
       if (min === 'bool') {
@@ -720,7 +944,15 @@ function buildPanel() {
   syncTools();
   panel.querySelector('[data-a=pause]').onclick = () => { tools.paused = !tools.paused; syncTools(); };
   panel.querySelector('[data-a=cursor]').onclick = () => { tools.cursor = !tools.cursor; syncTools(); };
-
+  panel.querySelector('[data-a=clear]').onclick = () => {
+    Object.assign(state, CLEAR_GLASS);
+    for (const [k, value] of Object.entries(CLEAR_GLASS)) {
+      const row = panel.querySelector(`[data-k=${k}]`);
+      row.querySelector('input').value = value;
+      row.querySelector('output').textContent = value;
+    }
+    buildMask(); save();
+  };
   panel.querySelector('[data-a=seed]').onclick = () => { state.seed = Math.round(Math.random() * 1000) / 10; save(); };
   panel.querySelector('[data-a=copy]').onclick = e => {
     navigator.clipboard.writeText(JSON.stringify(state, null, 2));
@@ -740,12 +972,17 @@ function syncDisabled() {
 function syncTools() {
   panel.querySelector('[data-a=pause]').classList.toggle('on', tools.paused);
   panel.querySelector('[data-a=cursor]').classList.toggle('on', tools.cursor);
+  const cursorButton = panel.querySelector('[data-a=cursor]');
+  cursorButton.setAttribute('aria-pressed', String(tools.cursor));
+  cursorButton.textContent = `Свет за курсором: ${tools.cursor ? 'вкл' : 'выкл'} (C)`;
+  lastNow = 0;
+  invalidate();
 }
 
 const togglePanel = () => panel.classList.toggle('hidden');
 document.getElementById('toggle').onclick = togglePanel;
 addEventListener('keydown', e => {
-  if (e.target.closest('input, select, textarea')) return;
+  if (STUDIO || e.target.closest('input, select, textarea')) return;
   if (e.code === 'KeyH') togglePanel();
   if (e.code === 'KeyP') { tools.paused = !tools.paused; syncTools(); }
   if (e.code === 'KeyC') { tools.cursor = !tools.cursor; syncTools(); }
@@ -763,5 +1000,6 @@ applyCss();
 resize();
 Promise.all([document.fonts.ready, new Promise(r => addEventListener('load', r))]).then(() => {
   buildMask();
-  requestAnimationFrame(frame);
+  sceneReady = true;
+  invalidate();
 });

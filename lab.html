@@ -21,8 +21,9 @@
   a { color: inherit; text-decoration: none; }
   img { display: block; }
 
-  #bg, #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  #bg, #fx, #glass { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
   #bg { z-index: -1; }
+  #glass { z-index: 49; }
   #fx { z-index: 50; mix-blend-mode: screen; }
 
   /* размеры из макета (1440) масштабируются вниз вместе с окном */
@@ -133,6 +134,10 @@
   body[data-button="glass"] [data-shape] { opacity: 0; }
   body[data-button="glass"] .glass-fill { display: block; }
   body[data-button="glass"] .tg-in img { filter: invert(1); }
+  body[data-plate="glass"] [data-m="plate"],
+  body[data-tag="glass"] .tag,
+  body[data-button="glass"] .btn-sm { position: relative; z-index: 51; }
+  body[data-button="glass"] .cta, body[data-button="glass"] .tg { z-index: 51; }
 
   /* панель */
   #panel {
@@ -168,6 +173,7 @@
 <body>
 <canvas id="bg"></canvas>
 <canvas id="fx"></canvas>
+<canvas id="glass"></canvas>
 
 <div class="wrap">
   <header class="hdr">
@@ -318,19 +324,19 @@
     <h2>Отзывы</h2>
     <div class="review-grid">
       <div class="review" data-m="plate">
-        <div class="ava"><img src="assets/d30b1.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div class="ava"><img src="assets/d30b1.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg?v=2" width="79.58" height="80" alt=""></div>
         <div><b>Филипп Филиппов</b><span>пук пук пук пук пук пук</span></div>
       </div>
       <div class="review" data-m="plate">
-        <div class="ava"><img src="assets/13749.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div class="ava"><img src="assets/13749.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg?v=2" width="79.58" height="80" alt=""></div>
         <div><b>Виктория Егорова</b><span>HRD в ГК САМОЛЕТ</span></div>
       </div>
       <div class="review" data-m="plate">
-        <div class="ava"><img src="assets/3161f.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div class="ava"><img src="assets/3161f.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg?v=2" width="79.58" height="80" alt=""></div>
         <div><b>Ирина Казакова</b><span>HR Lead в Wildberries</span></div>
       </div>
       <div class="review" data-m="plate">
-        <div class="ava"><img src="assets/d378d.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg" width="79.58" height="80" alt=""></div>
+        <div class="ava"><img src="assets/d378d.png" width="419" height="419" alt="" data-m="image"><img class="play" src="assets/bae61.svg?v=2" width="79.58" height="80" alt=""></div>
         <div><b>Митя Судаков</b><span>Дизайн-директор в Axenix</span></div>
       </div>
     </div>
@@ -366,6 +372,6 @@
 
 <div id="panel"></div>
 <button id="toggle" title="Панель (H)">☼</button>
-<script src="lab.js"></script>
+<script src="lab.js?v=glass-5"></script>
 </body>
 </html>

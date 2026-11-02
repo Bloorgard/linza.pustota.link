@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <clipPath id="lens"><circle cx="16" cy="16" r="11"/></clipPath>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="#e9e6e0"/>
+  <g clip-path="url(#lens)" transform="rotate(-24 16 16)">
+    <rect x="2" y="9" width="28" height="4" fill="#e8a27c"/>
+    <rect x="2" y="13" width="28" height="3" fill="#ecd98f"/>
+    <rect x="2" y="16" width="28" height="3" fill="#a9d0b4"/>
+    <rect x="2" y="19" width="28" height="4" fill="#9fb7dd"/>
+  </g>
+  <circle cx="16" cy="16" r="11" fill="none" stroke="#292823" stroke-width="1.5"/>
+</svg>
