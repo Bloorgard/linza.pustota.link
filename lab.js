@@ -93,9 +93,15 @@ const DEFAULTS = {
   fxGain: 0.7, res: 1,
   wall: '#ffffff', seed: 1,
   mat: { text: 'shadow', plate: 'dark', button: 'glass', tag: 'glass', image: 'shadow' },
+  profile: 0, rimPow: 4,
 };
 
-if (STUDIO) Object.assign(DEFAULTS, { count: 3, scatter: 0.6, len: 0.3, width: 0.09, sat: 0.65, intensity: 0.8, colorAmt: 0.65, addGain: 0.08, dim: 0.06, spread: 1.5, softness: 0.75, glow: 0.7, sway: 0, speed: 0, warp: 0, parallax: 0, wall: '#e9e6e0', rim: 0.3, rimAmb: 0.4, shadowDark: 0.1, shadowAmb: 0.06, reflect: 0.5, envDark: 0.3, mat: { ...DEFAULTS.mat, plate: 'glass' } });
+if (STUDIO) Object.assign(DEFAULTS, { count: 3, scatter: 0.6, len: 0.3, width: 0.09, sat: 0.65, intensity: 0.8, colorAmt: 0.65, addGain: 0.08, dim: 0.06, spread: 1.5, softness: 0.75, glow: 0.7, sway: 0, speed: 0, warp: 0, parallax: 0, wall: '#e9e6e0', merge: 24, rimWidth: 4, rimPow: 2, rimAmb: 0.9, shadowDark: 0.1, shadowAmb: 0.06, reflect: 0.5, envDark: 0.3, mat: { ...DEFAULTS.mat, plate: 'glass' },
+  glassMats: {
+    glass: { tint: '#ffffff', tintAmt: 0, frost: 0, milk: 0, grain: 0, rim: 0.5, reflect: 0.5, refr: 18 },
+    frost: { tint: '#ffffff', tintAmt: 0, frost: 12, milk: 0.35, grain: 0.25, rim: 0.3, reflect: 0.2, refr: 8 },
+    dark: { tint: '#33342f', tintAmt: 0.85, frost: 4, milk: 0, grain: 0.1, rim: 0.8, reflect: 0.6, refr: 18 },
+  } });
 const STORE = STUDIO ? 'linza-studio' : 'linza-lab';
 let state = structuredClone(DEFAULTS);
 try {
@@ -103,6 +109,7 @@ try {
   for (const k in DEFAULTS) if (k in saved) state[k] = k === 'mat' ? { ...DEFAULTS.mat, ...saved.mat } : saved[k];
   if (Object.entries(LEGACY_GLASS).every(([k, v]) => saved[k] === v)) Object.assign(state, CLEAR_GLASS);
   // раньше вместо наклона была длина тени при высоте 10 px
+  if (STUDIO && !saved.glassMats) Object.assign(state, { rimWidth: DEFAULTS.rimWidth, rimAmb: DEFAULTS.rimAmb });
   if ('shadowLen' in saved && !('lightTilt' in saved)) state.lightTilt = +(Math.atan(saved.shadowLen / 10) * 180 / Math.PI).toFixed(1);
 } catch {}
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} invalidate(); };
@@ -199,30 +206,7 @@ void main() {
   o = vec4(max(mix(vec3(l), sum, sat), 0.0) * intensity, 1.0);
 }`;
 
-const GLASS_GLSL = `
-uniform vec4 glassRects[64];
-uniform int glassCount;
-vec2 maskUV(vec2 doc) { return (doc - maskOrigin) / docSize; }
-float thick(vec2 doc) {
-  float cap = clamp((texture(heightTex, maskUV(doc)).r - 0.5) / 0.45, 0.0, 1.0);
-  if (cap <= 0.0) return 0.0;
-  float body = 0.0;
-  for (int i = 0; i < 64; i++) {
-    if (i >= glassCount) break;
-    vec4 r = glassRects[i];
-    vec2 q = (doc - r.xy) / r.zw;
-    if (max(abs(q.x), abs(q.y)) <= 1.0) {
-      body = min(r.z, r.w) * 0.28 * (1.0 - q.x * q.x) * (1.0 - q.y * q.y);
-      break;
-    }
-  }
-  return (bevel * 0.65 + body * lens) * sqrt(max(0.0, 1.0 - (1.0 - cap) * (1.0 - cap)));
-}
-vec2 glassGradient(vec2 doc) {
-  const float e = 0.75;
-  return vec2(thick(doc + vec2(e, 0)) - thick(doc - vec2(e, 0)),
-              thick(doc + vec2(0, e)) - thick(doc - vec2(0, e))) / (2.0 * e);
-}
+const RAY_GLSL = `
 float glassIOR(float channel) {
   return 1.0 + (ior - 1.0) * (1.0 + disp * 0.12 * (channel - 1.0));
 }
@@ -245,12 +229,180 @@ vec2 glassRay(vec2 css, vec3 incident, vec3 normal, float h, float n, out float 
   return css + inside.xy / inside.z * h + outgoing.xy / outgoing.z * glassH;
 }`;
 
+const GLASS_GLSL = `
+uniform vec4 glassRects[64];
+uniform int glassCount;
+uniform vec2 glassMat[64];
+// верхний элемент под точкой: позже в DOM — выше; форма со скруглением, а не описанный прямоугольник
+int glassPick(vec2 doc) {
+  for (int i = min(glassCount, 64) - 1; i >= 0; i--) {
+    vec4 r = glassRects[i];
+    float rad = glassMat[i].y;
+    vec2 d = abs(doc - r.xy) - r.zw + rad;
+    if (length(max(d, vec2(0))) + min(max(d.x, d.y), 0.0) - rad <= 1.5) return i;
+  }
+  return -1;
+}
+vec2 maskUV(vec2 doc) { return (doc - maskOrigin) / docSize; }
+float thick(vec2 doc) {
+  float cap = clamp((texture(heightTex, maskUV(doc)).r - 0.5) / 0.45, 0.0, 1.0);
+  if (cap <= 0.0) return 0.0;
+  float body = 0.0;
+  int picked = glassPick(doc);
+  if (picked >= 0) {
+    vec4 r = glassRects[picked];
+    vec2 q = (doc - r.xy) / r.zw;
+    body = min(r.z, r.w) * 0.28 * max(0.0, 1.0 - q.x * q.x) * max(0.0, 1.0 - q.y * q.y);
+  }
+  float convex = sqrt(max(0.0, 1.0 - (1.0 - cap) * (1.0 - cap)));
+  float edgeShape = convex;
+  if (profile > 1.5) edgeShape = mix(convex, 1.0 - convex, cap * cap * cap * (cap * (cap * 6.0 - 15.0) + 10.0));
+  else if (profile > 0.5) edgeShape = pow(max(0.0, 1.0 - pow(1.0 - cap, 4.0)), 0.25);
+  return (bevel * 0.65 + body * lens) * edgeShape;
+}
+vec2 glassGradient(vec2 doc) {
+  const float e = 0.75;
+  return vec2(thick(doc + vec2(e, 0)) - thick(doc - vec2(e, 0)),
+              thick(doc + vec2(0, e)) - thick(doc - vec2(0, e))) / (2.0 * e);
+}
+${RAY_GLSL}`;
+
+// студия: материал — слой. Стёкла одного материала сливаются в общую форму, верхний слой преломляет готовую картинку нижнего
+const LAYER_FS = `#version 300 es
+precision highp float;
+uniform sampler2D prevTex, lightTex, sceneTex, textTex;
+uniform vec2 view, bufSize, docSize, maskOrigin, toLight;
+uniform vec3 wall;
+uniform vec4 rects[64], tintMat, matB, matC;
+uniform float radii[64];
+uniform int rectCount;
+uniform float mode, scrollY, merge, bevel, glassH, ior, disp, lens, profile;
+uniform float rimWidth, rimShade, rimAmb, rimPow, lensEnv, envDark, envAngle;
+uniform float dim, colorAmt, addGain, fxGain;
+out vec4 o;
+
+vec3 lightAt(vec2 css) { return texture(lightTex, vec2(css.x / view.x, 1.0 - css.y / view.y)).rgb; }
+vec3 wallOf(vec3 L) {
+  float lum = max(L.r, max(L.g, L.b));
+  float lit = smoothstep(0.0, 0.6, lum);
+  return mix(wall * (1.0 - dim), wall, lit) * mix(vec3(1.0), L / max(lum, 1e-3), min(colorAmt * lit, 1.0)) + L * addGain;
+}
+vec3 baseAt(vec2 css) {
+  vec4 scene = texture(sceneTex, (css + vec2(0, scrollY) - maskOrigin) / docSize);
+  vec3 light = lightAt(css);
+  vec3 solid = scene.rgb + (scene.a - scene.rgb) * clamp(light * fxGain, 0.0, 1.0);
+  return wallOf(light) * (1.0 - scene.a) + solid;
+}
+
+float field(vec2 p) {
+  float d = 1e5;
+  for (int i = 0; i < rectCount; i++) {
+    vec4 r = rects[i];
+    vec2 q = abs(p - r.xy) - r.zw + radii[i];
+    float e = length(max(q, vec2(0))) + min(max(q.x, q.y), 0.0) - radii[i];
+    float h = merge > 0.0 ? max(merge - abs(d - e), 0.0) / merge : 0.0;
+    d = min(d, e) - h * h * merge * 0.25;
+  }
+  return d;
+}
+float thickAt(vec2 p) {
+  float d = field(p);
+  if (d >= 0.0) return 0.0;
+  float cap = clamp(-d / max(bevel * 0.35, 0.5), 0.0, 1.0);
+  float convex = sqrt(max(0.0, 1.0 - (1.0 - cap) * (1.0 - cap)));
+  float edgeShape = convex;
+  if (profile > 1.5) edgeShape = mix(convex, 1.0 - convex, cap * cap * cap * (cap * (cap * 6.0 - 15.0) + 10.0));
+  else if (profile > 0.5) edgeShape = pow(max(0.0, 1.0 - pow(1.0 - cap, 4.0)), 0.25);
+  float body = 0.0;
+  for (int i = 0; i < rectCount; i++) {
+    vec4 r = rects[i];
+    vec2 q = (p - r.xy) / r.zw;
+    float b = min(r.z, r.w) * 0.28 * max(0.0, 1.0 - q.x * q.x) * max(0.0, 1.0 - q.y * q.y);
+    body += b * b * b * b;
+  }
+  return (bevel * 0.65 + pow(body, 0.25) * lens) * edgeShape;
+}
+vec2 gradOf(vec2 p) {
+  const float e = 0.75;
+  return vec2(thickAt(p + vec2(e, 0)) - thickAt(p - vec2(e, 0)), thickAt(p + vec2(0, e)) - thickAt(p - vec2(0, e))) / (2.0 * e);
+}
+${RAY_GLSL}
+float studio(vec2 d) {
+  float cs = cos(envAngle), sn = sin(envAngle);
+  vec2 q = vec2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs);
+  float base = 1.0 - envDark * 0.84 * smoothstep(0.6, 2.2, length(q));
+  float key = (1.0 - smoothstep(0.06, 0.18, abs(q.x - 0.9))) * (1.0 - smoothstep(1.2, 1.9, abs(q.y)));
+  float strip = (1.0 - smoothstep(0.025, 0.08, abs(q.x + q.y * 0.35 + 0.65))) * (1.0 - smoothstep(0.9, 1.6, abs(q.y)));
+  return base + key * 2.2 + strip * 0.9;
+}
+vec3 behindAt(vec2 css, float blur) {
+  vec2 uv = vec2(css.x / view.x, 1.0 - css.y / view.y);
+  if (blur < 0.5) return texture(prevTex, uv).rgb;
+  float lod = log2(max(1.0, blur * bufSize.x / view.x));
+  vec2 s = vec2(blur * 0.6) / view;
+  return (textureLod(prevTex, uv + s * vec2(1, 1), lod) + textureLod(prevTex, uv + s * vec2(-1, 1), lod)
+        + textureLod(prevTex, uv + s * vec2(1, -1), lod) + textureLod(prevTex, uv + s * vec2(-1, -1), lod)).rgb * 0.25;
+}
+
+void main() {
+  vec2 css = vec2(gl_FragCoord.x, bufSize.y - gl_FragCoord.y) / bufSize * view;
+  if (mode < 0.5) { o = vec4(baseAt(css), 0.0); return; }
+  vec4 prev = texelFetch(prevTex, ivec2(gl_FragCoord.xy), 0);
+  if (mode > 2.5) {
+    vec4 label = texture(textTex, css / view);
+    o = vec4(prev.rgb * (1.0 - label.a) + label.rgb, prev.a);
+    return;
+  }
+  if (mode > 1.5) { o = prev; return; }
+  float d = field(css);
+  float aa = max(fwidth(d), 0.25);
+  float cov = 1.0 - smoothstep(-aa, aa * 0.5, d);
+  if (cov <= 0.0) { o = vec4(prev.rgb, 0.0); return; }
+  float frost = matB.x, milk = matB.y, grain = matB.z, rim = matB.w;
+  float gloss = matC.x, refr = matC.y, tone = matC.z, rimDark = matC.w;
+  float frostAmt = clamp(frost / 12.0, 0.0, 1.0);
+  vec3 L0 = lightAt(css);
+  vec2 g = gradOf(css);
+  vec3 normal = normalize(vec3(-g, -1.0));
+  float h = thickAt(css);
+  float steep = clamp(length(g), 0.0, 1.0);
+  float contrast = clamp((ior - 1.0) * 2.0, 0.0, 1.0);
+  vec3 reflected = vec3(0, 0, 1) - 2.0 * normal.z * normal;
+  vec2 envDir = reflected.xy / max(abs(reflected.z), 0.15);
+  vec3 glass;
+  for (int c = 0; c < 3; c++) {
+    float transmission;
+    vec2 behind = glassRay(css, vec3(0, 0, 1), normal, h, glassIOR(float(c)), transmission);
+    behind = css + (behind - css) * refr / 12.0;
+    float background = behindAt(behind, frost)[c];
+    float mirror = mix(wall[c], studio(envDir) * wall[c], lensEnv) + lightAt(css + envDir * 60.0)[c] * lensEnv;
+    glass[c] = mix(background * exp(-tone * h / 12.0), mirror, (1.0 - transmission) * gloss * (1.0 - 0.7 * frostAmt));
+  }
+  glass = mix(glass, vec3(0.96) + L0 * 0.15, clamp(milk + frostAmt * 0.3, 0.0, 1.0) * 0.75);
+  float through = dot(glass, vec3(0.299, 0.587, 0.114));
+  glass = mix(glass, tintMat.rgb * (0.4 + 0.75 * through) + (glass - through) * 0.6, tintMat.a);
+  glass += (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * grain * 0.14;
+  glass += L0 * steep * 0.1 * contrast;
+  vec2 outward = vec2(field(css + vec2(1, 0)) - field(css - vec2(1, 0)), field(css + vec2(0, 1)) - field(css - vec2(0, 1)));
+  float edge = clamp(-d, 0.0, 1.0) * (1.0 - smoothstep(rimWidth * 0.4, rimWidth, -d));
+  float facing = dot(normalize(outward + 1e-6), toLight);
+  float l0 = max(L0.r, max(L0.g, L0.b));
+  vec3 tint = mix(vec3(1.0), L0 / max(l0, 1e-3), min(l0, 1.0) * 0.6);
+  float hl = rim * edge * (0.02 + 0.98 * pow(max(facing, 0.0), rimPow)) * mix(min(l0 * 2.0, 1.0), 1.0, rimAmb);
+  glass = mix(glass, tint, clamp(hl, 0.0, 1.0));
+  glass *= 1.0 - clamp((contrast * rimShade + rimDark) * edge * max(-facing, 0.0), 0.0, 1.0) * 0.6;
+  vec4 label = texture(textTex, css / view);
+  glass = glass * (1.0 - label.a) + label.rgb;
+  o = vec4(mix(prev.rgb, glass, cov), cov);
+}`;
+
+
 // Геометрия переноса кешируется отдельно от цвета движущегося света.
 const CAUSTIC_VS = `#version 300 es
 precision highp float;
 uniform sampler2D heightTex, sharp;
 uniform vec2 docSize, maskOrigin, grid, tilt, origin, extent;
-uniform float bevel, glassH, ior, disp, lens, channelIndex;
+uniform float bevel, glassH, ior, disp, lens, profile, channelIndex;
 out vec2 destination, src;
 out float coverage, channel;
 ${GLASS_GLSL}
@@ -324,9 +476,10 @@ const COMPOSE_FS = `#version 300 es
 precision highp float;
 uniform sampler2D lightTex, shade, sharp, causticTex, heightTex, sceneTex;
 uniform vec2 halfRes, view, docSize, maskOrigin, shadowOff, tilt, toLight;
-uniform float scrollY, glassH, caustic, causticSoft, frost, absorb, fxGain, texScale;
-uniform float tone, rimWidth, rim, rimShade, rimAmb;
-uniform float bevel, ior, disp, lens, lensRefr, lensEnv, reflect, envDark, irid, envAngle, time, surfaceOnly;
+uniform float scrollY, glassH, caustic, causticSoft, absorb, fxGain, texScale;
+uniform float rimWidth, rimShade, rimAmb, rimPow;
+uniform float bevel, ior, disp, lens, profile, lensEnv, envDark, irid, envAngle, time, surfaceOnly;
+uniform vec4 matA[3], matB[3], matC[3];
 uniform float dim, colorAmt, addGain, shadowStr, shadowDark, shadowAmb, shadowSoft, textShadow;
 uniform vec3 wall;
 out vec4 o;
@@ -367,6 +520,12 @@ vec3 spectrumFilm(float t) {
 
 vec3 glassAt(vec2 css, vec2 doc, vec3 hc, vec3 L0) {
   vec3 col = backgroundAt(css, 0.0);
+  int picked = glassPick(doc);
+  int mi = picked >= 0 ? int(glassMat[picked].x) : 0;
+  vec4 tintMat = matA[mi];
+  float frost = matB[mi].x, milk = matB[mi].y, grain = matB[mi].z, rim = matB[mi].w;
+  float gloss = matC[mi].x, refr = matC[mi].y, tone = matC[mi].z, rimDark = matC[mi].w;
+  float frostAmt = clamp(frost / 12.0, 0.0, 1.0);
   vec2 g = glassGradient(doc);
   vec3 normal = normalize(vec3(-g, -1.0));
   float h = thick(doc);
@@ -378,16 +537,22 @@ vec3 glassAt(vec2 css, vec2 doc, vec3 hc, vec3 L0) {
   for (int c = 0; c < 3; c++) {
     float transmission;
     vec2 behind = glassRay(css, vec3(0, 0, 1), normal, h, glassIOR(float(c)), transmission);
-    behind = css + (behind - css) * lensRefr / 12.0;
+    behind = css + (behind - css) * refr / 12.0;
     float background = backgroundAt(behind, frost)[c];
     float mirror = mix(wall[c], studio(envDir) * wall[c], lensEnv)
                  + lightAt(css + envDir * 60.0)[c] * lensEnv;
     float F = 1.0 - transmission;
-    glass[c] = mix(background * exp(-tone * h / 12.0), mirror, F * reflect);
+    glass[c] = mix(background * exp(-tone * h / 12.0), mirror, F * gloss * (1.0 - 0.7 * frostAmt));
   }
   // плёнка: перелив по толщине и наклону, сильнее у края
   vec3 film = spectrumFilm(fract(thick(doc) * 0.09 + dot(g, vec2(0.8, 0.5)) * 0.5 + time * 0.03));
   glass = mix(glass, glass * (0.55 + film * 0.9), irid * (0.3 + steep));
+  // рассеяние: матовое стекло молочнеет и подхватывает свет
+  glass = mix(glass, vec3(0.96) + L0 * 0.15, clamp(milk + frostAmt * 0.3, 0.0, 1.0) * 0.75);
+  // тинт привязан к яркости того, что под стеклом, цвет света просвечивает
+  float through = dot(glass, vec3(0.299, 0.587, 0.114));
+  glass = mix(glass, tintMat.rgb * (0.4 + 0.75 * through) + (glass - through) * 0.6, tintMat.a);
+  glass += (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * grain * 0.14;
   // зайчик, прошедший сквозь край, вспыхивает в толще
   glass += L0 * steep * 0.1 * contrast;
   col = mix(col, glass, hc.g * lens);
@@ -397,9 +562,9 @@ vec3 glassAt(vec2 css, vec2 doc, vec3 hc, vec3 L0) {
   float facing = dot(-normalize(grad + 1e-6), toLight);
   float l0 = max(L0.r, max(L0.g, L0.b));
   vec3 tint = mix(vec3(1.0), L0 / max(l0, 1e-3), min(l0, 1.0) * 0.6);
-  float hl = contrast * rim * edge * (0.02 + 0.98 * pow(max(facing, 0.0), 4.0)) * mix(min(l0 * 2.0, 1.0), 1.0, rimAmb);
+  float hl = rim * edge * (0.02 + 0.98 * pow(max(facing, 0.0), rimPow)) * mix(min(l0 * 2.0, 1.0), 1.0, rimAmb);
   col = mix(col, tint, clamp(hl, 0.0, 1.0));
-  col *= 1.0 - clamp(contrast * rimShade * edge * max(-facing, 0.0), 0.0, 1.0) * 0.6;
+  col *= 1.0 - clamp((contrast * rimShade + rimDark) * edge * max(-facing, 0.0), 0.0, 1.0) * 0.6;
   return col;
 }
 
@@ -465,6 +630,7 @@ function program(fs, vs = VS, varyings) {
 }
 const lightProg = program(LIGHT_FS);
 const composeProg = program(COMPOSE_FS);
+const layerProg = STUDIO ? program(LAYER_FS) : null;
 const causticGeometryProg = program('#version 300 es\nprecision highp float; out vec4 o; void main() { o = vec4(0); }', CAUSTIC_VS, ['destination', 'src', 'coverage', 'channel']);
 const causticProg = program(CAUSTIC_FS, CAUSTIC_CACHED_VS);
 const blurProg = program(BLUR_FS);
@@ -521,8 +687,10 @@ function drawShape(ctx, el) {
 }
 
 const matOf = el => el.dataset.mat || state.mat[el.dataset.m];
+const GLASS_MATS = STUDIO ? ['glass', 'frost', 'dark'] : ['glass'];
+const isGlass = el => GLASS_MATS.includes(matOf(el));
 
-function drawText(ctx, backdrop = false) {
+function drawText(ctx, backdrop = false, only = null) {
   const range = document.createRange();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
@@ -530,8 +698,9 @@ function drawText(ctx, backdrop = false) {
       if (!n.nodeValue.trim() || p.closest('#panel, #toggle, .editor-ui, script, style')) return NodeFilter.FILTER_REJECT;
       const g = p.closest('[data-m]');
       const glass = p.closest('[data-glass]');
+      if (only) return g && only(g) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       if (backdrop) return glass && backdrop !== 'all' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
-      return g && !['glass', 'shadow'].includes(matOf(g)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      return g && !isGlass(g) && matOf(g) !== 'shadow' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     },
   });
   ctx.textBaseline = 'alphabetic';
@@ -579,11 +748,11 @@ function combine(w, h, parts) {
   return out;
 }
 
-let glassEls = [], glassRects = new Float32Array(0), documentHeight = 0;
+let glassEls = [], glassRects = new Float32Array(0), glassMatIndex = new Float32Array(0), documentHeight = 0;
 
 function requiredPadding() {
   const slope = Math.tan(state.lightTilt * Math.PI / 180);
-  return Math.ceil(Math.max(256, (state.glassH + state.bevel * 0.5) * slope + state.lensRefr * 3 + state.shadowSoft * 3));
+  return Math.ceil(Math.max(256, (state.glassH + state.bevel * 0.5) * slope + (STUDIO ? Math.max(...GLASS_MATS.map(n => state.glassMats[n].refr)) : state.lensRefr) * 3 + state.shadowSoft * 3));
 }
 
 function buildMask() {
@@ -603,10 +772,11 @@ function buildMask() {
     const mat = matOf(el);
     const shape = el.matches('img') ? el : el.querySelector('[data-shape]') || el;
     const r = shape.getBoundingClientRect();
-    if (mat === 'glass') glassEls.push({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height });
+    if (isGlass(el)) glassEls.push({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, mat: GLASS_MATS.indexOf(mat), radius: Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2) });
     if (r.bottom + scrollY < maskOrigin[1] || r.top + scrollY > maskOrigin[1] + h) continue;
-    if (mat !== 'none' && el.dataset.m !== 'text') drawShape(mat === 'glass' ? gctx : sctx, el);
+    if (mat !== 'none' && el.dataset.m !== 'text') drawShape(isGlass(el) ? gctx : sctx, el);
   }
+  if (STUDIO) orderLayers();
   for (const el of document.querySelectorAll('[data-m], img')) {
     if (el.closest('[data-glass]')) continue;
     const r = el.getBoundingClientRect();
@@ -614,11 +784,12 @@ function buildMask() {
     sceneCtx.fillStyle = getComputedStyle(el).backgroundColor;
     drawShape(sceneCtx, el);
   }
-  drawText(sceneCtx, true);
+  drawText(sceneCtx, true, STUDIO ? el => el.dataset.slot === '0' : null);
   if (STUDIO || state.mat.text === 'shadow') drawText(tctx);
 
-  glassRects = new Float32Array(glassEls.filter(r => r.y + r.height >= maskOrigin[1] && r.y <= maskOrigin[1] + h).slice(0, 64)
-    .flatMap(r => [r.x + r.width / 2, r.y + r.height / 2, r.width / 2, r.height / 2]));
+  const visibleGlass = glassEls.filter(r => r.y + r.height >= maskOrigin[1] && r.y <= maskOrigin[1] + h).slice(0, 64);
+  glassRects = new Float32Array(visibleGlass.flatMap(r => [r.x + r.width / 2, r.y + r.height / 2, r.width / 2, r.height / 2]));
+  glassMatIndex = new Float32Array(visibleGlass.flatMap(r => [r.mat, r.radius]));
 
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   upload(sceneTex, scene);
@@ -627,8 +798,141 @@ function buildMask() {
   upload(shadeTex, combine(w, h, [[text, '#f00', state.shadowSoft], [solid, '#0f0', state.shadowSoft], [glass, '#00f', state.shadowSoft]]));
   upload(sharpTex, combine(w, h, [[solid, '#f00', 0], [glass, '#0f0', 0], [glass, '#00f', state.rimWidth / 2]]));
   buildHeight();
+  if (STUDIO) uploadLayerText();
   maskVersion++;
   invalidate();
+}
+
+// слои студии. Порядок — порядок элементов: материал стоит там, где его верхний элемент, остальное ложится между материалами
+const layerTargets = [], layerText = GLASS_MATS.map(() => null), slotText = [];
+const glassLayers = STUDIO ? ['glass', 'glass1', 'glass2'].map(id => document.getElementById(id).getContext('2d')) : [];
+let layerTargetSize = '', layerOrder = [], slotUsed = [];
+function orderLayers() {
+  const items = [...document.querySelectorAll('[data-m]')];
+  layerOrder = GLASS_MATS.map((name, mat) => ({ name, mat, top: items.findLastIndex(el => matOf(el) === name) }))
+    .filter(g => g.top >= 0).sort((a, b) => a.top - b.top);
+  items.forEach((el, i) => {
+    if (isGlass(el)) {
+      delete el.dataset.slot;
+      el.style.zIndex = 3 + 2 * layerOrder.findIndex(g => g.name === matOf(el));
+    } else {
+      const slot = layerOrder.filter(g => g.top < i).length;
+      el.dataset.slot = slot;
+      el.style.zIndex = 2 + 2 * slot;
+    }
+  });
+  slotUsed = layerOrder.map((g, s) => items.some(el => el.dataset.slot === String(s)));
+}
+function layerTarget(i) {
+  if (!layerTargets[i]) layerTargets[i] = { tex: gl.createTexture(), fb: gl.createFramebuffer() };
+  return layerTargets[i];
+}
+function sizeLayerTargets() {
+  const key = `${GW}x${GH}`;
+  if (key === layerTargetSize) return;
+  layerTargetSize = key;
+  for (let i = 0; i < GLASS_MATS.length * 2 + 1; i++) {
+    const { tex, fb } = layerTarget(i);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, GW, GH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function uploadLayerText() {
+  const scale = GW / innerWidth;
+  const drawn = only => {
+    const [canvas, ctx] = layer(GW, GH);
+    ctx.scale(scale, scale);
+    drawText(ctx, true, only);
+    return canvas;
+  };
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  GLASS_MATS.forEach((name, i) => {
+    layerText[i] ||= texture();
+    upload(layerText[i], drawn(el => isGlass(el) && matOf(el) === name));
+  });
+  slotUsed.forEach((used, s) => {
+    if (!s || !used) return;
+    slotText[s] ||= texture();
+    upload(slotText[s], drawn(el => el.dataset.slot === String(s)));
+  });
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+}
+function renderLayers(common, toLight, envAngle) {
+  glassLayers.forEach((ctx, i) => {
+    ctx.canvas.style.display = i < layerOrder.length ? '' : 'none';
+    ctx.canvas.style.zIndex = 3 + 2 * i;
+  });
+  if (!layerOrder.length) return;
+  sizeLayerTargets();
+  const u = layerProg.u;
+  gl.useProgram(layerProg.p);
+  gl.viewport(0, 0, GW, GH);
+  setUniforms(u, { ...common, bufSize: [GW, GH], docSize, maskOrigin, toLight, envAngle, wall: hex(state.wall) });
+  const bindAt = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
+  const mips = i => { bindAt(0, layerTarget(i).tex, 'prevTex'); gl.generateMipmap(gl.TEXTURE_2D); };
+  bindAt(0, null, 'prevTex');
+  bindAt(1, lightTex, 'lightTex');
+  bindAt(2, sceneTex, 'sceneTex');
+  bindAt(3, null, 'textTex');
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layerTarget(0).fb);
+  gl.uniform1f(u.mode, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  mips(0);
+  let prev = 0;
+  layerOrder.forEach((group, n) => {
+    const m = state.glassMats[group.name], els = glassEls.filter(r => r.mat === group.mat).slice(0, 64), to = prev + 1;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layerTarget(prev).fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layerTarget(to).fb);
+    gl.blitFramebuffer(0, 0, GW, GH, 0, 0, GW, GH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layerTarget(to).fb);
+    gl.colorMask(false, false, false, true);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.colorMask(true, true, true, true);
+    gl.uniform1f(u.mode, 1);
+    gl.uniform1i(u.rectCount, els.length);
+    gl.uniform4fv(u['rects[0]'], els.flatMap(r => [r.x + r.width / 2, r.y - scrollY + r.height / 2, r.width / 2, r.height / 2]));
+    gl.uniform1fv(u['radii[0]'], els.map(r => r.radius));
+    gl.uniform4fv(u.tintMat, [...hex(m.tint), m.tintAmt]);
+    gl.uniform4fv(u.matB, [m.frost, m.milk, m.grain, m.rim]);
+    gl.uniform4fv(u.matC, [m.reflect, m.refr, state.tone, m.rim * 0.5]);
+    bindAt(3, layerText[group.mat], 'textTex');
+    bindAt(0, layerTarget(prev).tex, 'prevTex');
+    const scale = GW / innerWidth, pad = state.merge + 2;
+    const x0 = Math.min(...els.map(r => r.x)) - pad, x1 = Math.max(...els.map(r => r.x + r.width)) + pad;
+    const y0 = Math.min(...els.map(r => r.y - scrollY)) - pad, y1 = Math.max(...els.map(r => r.y - scrollY + r.height)) + pad;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.floor(x0 * scale), Math.floor(GH - y1 * scale), Math.ceil((x1 - x0) * scale), Math.ceil((y1 - y0) * scale));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.SCISSOR_TEST);
+    prev = to;
+    // этот слой — на свой холст
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    bindAt(0, layerTarget(prev).tex, 'prevTex');
+    gl.uniform1f(u.mode, 2);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const ctx = glassLayers[n];
+    if (ctx.canvas.width !== GW || ctx.canvas.height !== GH) { ctx.canvas.width = GW; ctx.canvas.height = GH; }
+    ctx.clearRect(0, 0, GW, GH);
+    ctx.drawImage(glc, 0, glc.height - GH, GW, GH, 0, 0, GW, GH);
+    // текст между этим слоем и следующим попадает в то, что следующий преломляет
+    if (n + 1 < layerOrder.length && slotUsed[n + 1]) {
+      bindAt(3, slotText[n + 1], 'textTex');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, layerTarget(prev + 1).fb);
+      gl.uniform1f(u.mode, 3);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      prev += 1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    mips(prev);
+  });
 }
 
 function maskNeedsUpdate() {
@@ -715,6 +1019,13 @@ function setUniforms(u, extra) {
 function setGlassBounds(prog) {
   gl.uniform1i(prog.u.glassCount, glassRects.length / 4);
   if (glassRects.length) gl.uniform4fv(prog.u['glassRects[0]'], glassRects);
+  if (glassRects.length) gl.uniform2fv(prog.u['glassMat[0]'], glassMatIndex);
+  if (!prog.u['matA[0]']) return;
+  const mats = STUDIO ? GLASS_MATS.map(n => state.glassMats[n])
+    : [{ tint: '#ffffff', tintAmt: 0, frost: state.frost, milk: 0, grain: 0, rim: state.rim, reflect: state.reflect, refr: state.lensRefr }];
+  gl.uniform4fv(prog.u['matA[0]'], mats.flatMap(m => [...hex(m.tint), m.tintAmt]));
+  gl.uniform4fv(prog.u['matB[0]'], mats.flatMap(m => [m.frost, m.milk, m.grain, m.rim]));
+  gl.uniform4fv(prog.u['matC[0]'], mats.flatMap(m => [m.reflect, m.refr, state.tone, STUDIO ? m.rim * 0.5 : 0]));
 }
 
 // инструменты настройки — не сохраняются
@@ -824,7 +1135,7 @@ function frame(now) {
   const tilt = [Math.cos(sd) * slope, Math.sin(sd) * slope];
   const shadowOff = tilt.map(v => v * state.uiH);
   const causticOn = state.caustic > 0 && state.shadowStr > 0 && glassEls.length > 0;
-  const nextGeometryKey = JSON.stringify([maskVersion, tilt, state.glassH, state.bevel, state.ior, state.disp, state.lens]);
+  const nextGeometryKey = JSON.stringify([maskVersion, tilt, state.glassH, state.bevel, state.ior, state.disp, state.lens, state.profile]);
   if (causticOn && nextGeometryKey !== geometryKey) {
     buildCausticGeometry(common, tilt);
     geometryKey = nextGeometryKey;
@@ -865,8 +1176,9 @@ function frame(now) {
   fxCtx.canvas.style.display = fxOn ? '' : 'none';
   if (fxOn) fxCtx.drawImage(glc, W, glc.height - H, W, H, 0, 0, W, H);
 
-  const surfaceOn = glassEls.some(r => r.y + r.height > scrollY && r.y < scrollY + innerHeight);
-  glassCtx.canvas.style.display = surfaceOn ? '' : 'none';
+  const surfaceOn = !STUDIO && glassEls.some(r => r.y + r.height > scrollY && r.y < scrollY + innerHeight);
+  if (STUDIO) renderLayers(common, toLight, envAngle);
+  else glassCtx.canvas.style.display = surfaceOn ? '' : 'none';
   if (surfaceOn) {
     gl.viewport(0, 0, GW, GH);
     gl.uniform2f(composeProg.u.halfRes, GW, GH);
@@ -885,7 +1197,7 @@ const panel = document.getElementById('panel');
 function applyCss() {
   for (const [group] of MATERIALS) document.body.dataset[group] = state.mat[group];
   document.documentElement.style.background = state.wall;
-  for (const el of document.querySelectorAll('[data-m]')) el.toggleAttribute('data-glass', matOf(el) === 'glass');
+  for (const el of document.querySelectorAll('[data-m]')) el.toggleAttribute('data-glass', isGlass(el));
 }
 
 function buildPanel() {
