@@ -560,7 +560,8 @@ addEventListener('paste', e => {
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault();
-  [...e.dataTransfer.files].forEach((f, i) => addImage(f, e.clientX - pan.x + i * 24, e.clientY - pan.y + i * 24));
+  [...e.dataTransfer.files].forEach((f, i) => /json$/i.test(f.type) || /\.json$/i.test(f.name) ? loadSettings(f)
+    : addImage(f, e.clientX - pan.x + i * 24, e.clientY - pan.y + i * 24));
 });
 
 /* ───────── панель ───────── */
@@ -589,8 +590,10 @@ function seg(host, items, onPick, current) {
     row.append(b);
   }
   host.append(row);
+  return id => [...row.children].forEach((x, i) => x.classList.toggle('on', items[i][0] === id));
 }
-const bind = (host, prefix, spec) =>
+const ctrls = {};
+const bind = (host, prefix, spec) => ctrls[prefix + spec.key] =
   param(host, { ...spec, value: P[prefix + spec.key], onInput: v => { P[prefix + spec.key] = v; spec.then?.(); dirty = true; } });
 
 const panel = document.getElementById('panel');
@@ -599,7 +602,7 @@ panel.querySelector('.panel-head').onclick = () => panel.classList.toggle('shut'
 const body = panel.querySelector('.panel-body');
 
 const gVar = group(body, 'Вариант');
-seg(gVar, Object.entries(VARIANTS).map(([id, v]) => [id, v.name]), id => { state.variant = id; fillVariant(); dirty = true; }, state.variant);
+const varSeg = seg(gVar, Object.entries(VARIANTS).map(([id, v]) => [id, v.name]), id => { state.variant = id; fillVariant(); dirty = true; }, state.variant);
 const varBox = document.createElement('div');
 gVar.append(varBox);
 function fillVariant() {
@@ -665,7 +668,7 @@ function showGrid() {
     `background-image:linear-gradient(to right, ${c} 1px, transparent 1px),linear-gradient(to bottom, ${c} 1px, transparent 1px)`;
 }
 const gGrid = group(body, 'Сетка');
-seg(gGrid, [['', 'Выкл'], ['on', 'Вкл']], v => { P.gridOn = !!v; showGrid(); }, '');
+const gridSeg = seg(gGrid, [['', 'Выкл'], ['on', 'Вкл']], v => { P.gridOn = !!v; showGrid(); }, '');
 bind(gGrid, '', { key: 'grid', label: 'Шаг', min: 4, max: 120, value: 39, unit: 'px', mark: 'square', hint: 'К линиям липнут элементы, свет и рамка экспорта', then: showGrid });
 
 const gLight = group(body, 'Свет');
@@ -676,10 +679,44 @@ const gWall = group(body, 'Стена');
 for (const s of WALL) bind(gWall, '', s);
 
 const gOut = group(body, 'Экспорт', { shut: true, onToggle: open => { exportOn = open; render(); } });
-seg(gOut, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); }, 2);
+const scaleSeg = seg(gOut, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); }, 2);
 const outNote = Object.assign(document.createElement('div'), { className: 'note' });
 const outBtn = Object.assign(document.createElement('button'), { className: 'act', textContent: 'Скачать PNG', onclick: exportPng });
 gOut.append(outNote, outBtn);
+
+/* настройки файлом: ползунки, вариант, шрифт, угол света, размер рамки — без композиции */
+function saveSettings() {
+  const data = { kind: 'linza-settings', v: 1, variant: state.variant, font: state.font,
+                 angle: state.light.ang, frame: { w: state.frame.w, h: state.frame.h }, params: P };
+  const a = Object.assign(document.createElement('a'), { download: 'linza-settings.json',
+    href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })) });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function loadSettings(file) {
+  let d;
+  try { d = JSON.parse(await file.text()); } catch { return; }
+  if (d?.kind !== 'linza-settings') return;
+  for (const [k, v] of Object.entries(d.params ?? {}))
+    if (k in P && typeof v === typeof P[k] && (typeof v !== 'number' || Number.isFinite(v))) P[k] = v;
+  if (VARIANTS[d.variant]) state.variant = d.variant;
+  if (Number.isFinite(d.angle)) state.light.ang = d.angle;
+  for (const k of ['w', 'h']) if (Number.isFinite(d.frame?.[k])) state.frame[k] = Math.max(16, d.frame[k]);
+  varSeg(state.variant); fillVariant();
+  for (const k in ctrls) { ctrls[k].set(P[k]); P[k] = ctrls[k].get(); }
+  gridSeg(P.gridOn ? 'on' : ''); scaleSeg(P.scale); showGrid();
+  if (typeof d.font === 'string' && d.font !== state.font) {
+    fontSel.value = FONTS[d.font] ? d.font : '';
+    fontIn.hidden = fontSel.value !== ''; fontIn.value = d.font;
+    await setFont(d.font);
+  }
+  refit(); commit();
+}
+const setPick = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+setPick.onchange = () => { if (setPick.files[0]) loadSettings(setPick.files[0]); setPick.value = ''; };
+const gSet = group(body, 'Настройки');
+seg(gSet, [['save', 'Сохранить'], ['load', 'Загрузить']], v => v === 'save' ? saveSettings() : setPick.click());
+gSet.insertAdjacentHTML('beforeend', '<div class="note">Ползунки, вариант, шрифт, угол света и размер рамки — без композиции. Файл настроек можно бросить на холст.</div>');
 
 /* ───────── шрифт ───────── */
 
