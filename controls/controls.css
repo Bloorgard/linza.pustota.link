@@ -1,0 +1,78 @@
+/* Регулятор по правилу 10. Токены берутся из проекта, значения после запятой —
+   запас на случай, если их нет. */
+
+.lad-p {
+  --lad-ink: var(--ink, #e7e7eb);
+  --lad-accent: var(--accent, #ff2bd6);
+  --lad-pad: var(--pad, 10px);
+  --lad-text: var(--type-text, 13px);
+  --lad-mono: var(--font-mono, ui-monospace, Consolas, monospace);
+
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  column-gap: 7px;
+  padding: 6px var(--lad-pad) 0;
+  margin-bottom: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.lad-p:focus-visible { outline: 2px solid var(--lad-ink); outline-offset: -2px; }
+
+.lad-p-label { font-size: var(--lad-text); color: color-mix(in srgb, var(--lad-ink) 55%, transparent); }
+.lad-p:hover .lad-p-label, .lad-p.is-live .lad-p-label { color: var(--lad-ink); }
+
+/* число в колонке по самому длинному значению диапазона — ширину ставит скрипт */
+.lad-p-num {
+  font-family: var(--lad-mono); font-size: var(--lad-text);
+  text-align: right; font-variant-numeric: tabular-nums;
+}
+.lad-p-unit {
+  font-family: var(--lad-mono); font-size: var(--lad-text);
+  color: color-mix(in srgb, var(--lad-ink) 55%, transparent);
+  min-width: 2ch;
+}
+.lad-p.is-live .lad-p-num, .lad-p.is-live .lad-p-unit { color: var(--lad-accent); }
+
+/* знак — последним в строке: слева от него всё постоянной ширины, ему негде ездить */
+.lad-p-mark { width: 14px; height: 14px; display: block; color: color-mix(in srgb, var(--lad-ink) 55%, transparent); }
+.lad-p:hover .lad-p-mark, .lad-p.is-live .lad-p-mark { color: var(--lad-ink); }
+.lad-p-slot { width: 14px; display: block; }
+
+/* линия и есть дорожка: доля закраски и есть диапазон */
+.lad-p-line {
+  grid-column: 1 / -1; position: relative; height: 1px; margin-top: 5px;
+  background: color-mix(in srgb, var(--lad-ink) 14%, transparent);
+}
+.lad-p-fill {
+  position: absolute; left: 0; top: 0; height: 1px;
+  background: color-mix(in srgb, var(--lad-ink) 68%, transparent);
+}
+.lad-p:hover .lad-p-fill { background: var(--lad-ink); }
+.lad-p.is-live .lad-p-fill { background: var(--lad-accent); }
+
+/* широкая полоса — только там, где картинка говорит о материале, а не о параметре */
+.lad-p-band { grid-column: 1 / -1; position: relative; height: 18px; margin-top: 4px; }
+.lad-p-band svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.lad-p-edit {
+  font-family: var(--lad-mono); font-size: var(--lad-text); color: var(--lad-ink);
+  background: color-mix(in srgb, var(--lad-ink) 12%, transparent);
+  border: 0; outline: 0; text-align: right; padding: 0 2px;
+}
+
+/* пояснение раздвигает строки под собой, а не закрывает их */
+.lad-p-hint {
+  grid-column: 1 / -1; overflow: hidden; height: 0; opacity: 0;
+  padding-top: 5px; font-size: 10px; line-height: 1.4;
+  color: color-mix(in srgb, var(--lad-ink) 55%, transparent);
+  transition: height .14s, opacity .14s;
+  pointer-events: none;
+}
+.lad-p.is-hint .lad-p-hint { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lad-p-hint { transition: none; }
+}
