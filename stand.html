@@ -11,11 +11,13 @@
 <link rel="stylesheet" href="controls/controls.css">
 <style>
   :root {
-    --ink: #e9e9ee;
+    --ink: #0e0f12;
+    --on-ink: #fff;
     --ink-dim: color-mix(in srgb, var(--ink) 55%, transparent);
     --paper-ink: #0e0f12;
     --accent: #ff5a1f;
-    --panel: rgba(18, 18, 21, .86);
+    --panel: rgba(255, 255, 255, .5);
+    --frost: blur(18px) saturate(1.2);
     --pad: 12px;
     --type-text: 13px;
     --type-caps: 10px;
@@ -23,6 +25,7 @@
     --font-mono: 'IBM Plex Mono', monospace;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #6f7176; }
   body { font: var(--type-text)/1.35 var(--font-sans); color: var(--ink); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -96,8 +99,8 @@
 
   /* панель */
   .panel {
-    position: fixed; right: 16px; top: 14px; z-index: 6; width: 264px; max-height: calc(100% - 28px);
-    overflow: auto; background: var(--panel); backdrop-filter: blur(14px);
+    position: fixed; right: 16px; top: 14px; z-index: 6; width: 264px; max-height: calc(100% - 76px);
+    overflow: auto; background: var(--panel); backdrop-filter: var(--frost);
   }
   .panel-head { display: flex; align-items: center; gap: 6px; padding: 9px var(--pad); cursor: pointer; }
   .panel.shut .panel-body { display: none; }
@@ -114,21 +117,91 @@
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1px; padding: 0 var(--pad) 8px; }
   .seg button { padding: 6px 0; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink-dim); }
   .seg button:hover { color: var(--ink); }
-  .seg button.on { background: var(--ink); color: #111; }
+  .seg button.on { background: var(--ink); color: var(--on-ink); }
   .note { padding: 0 var(--pad) 10px; color: var(--ink-dim); }
-  .field { padding: 0 var(--pad) 10px; display: grid; gap: 6px; }
-  .field select, .field input {
-    width: 100%; font: inherit; color: var(--ink); border: 0; outline: 0; padding: 6px 8px; border-radius: 0;
+  /* кнопки и раскрывающиеся списки */
+  .tb { padding: 6px 10px; background: var(--panel); backdrop-filter: var(--frost); color: var(--ink); white-space: nowrap; }
+  .tb:hover { background: rgba(255, 255, 255, .78); }
+  .tb.on { background: var(--ink); color: var(--on-ink); }
+  .tb.ic { padding: 7px; display: grid; }
+  .icon { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .menu { position: relative; }
+  .pop { position: absolute; left: 0; display: grid; gap: 1px; min-width: 100%; }
+  .pop.up { bottom: calc(100% + 6px); }
+  .pop.down { top: calc(100% + 6px); }
+  .pop .tb { text-align: left; }
+
+  #add { position: fixed; left: 50%; bottom: 14px; z-index: 6; transform: translateX(-50%); }
+  #add .pop { left: 50%; transform: translateX(-50%); }
+  #bar { position: fixed; left: 16px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 6px; }
+  #bar .lad-p, #obar .lad-p { width: 132px; margin: 0; padding: 2px 0 4px; }
+  #bar .lad-p { padding: 5px 9px 6px; background: var(--panel); backdrop-filter: var(--frost); }
+  #bar .lad-p.off { visibility: hidden; }
+  #corner { position: fixed; right: 16px; bottom: 14px; z-index: 6; display: flex; gap: 6px; }
+  #help {
+    left: auto; right: 0; display: block; width: 340px; padding: 10px var(--pad);
+    background: var(--panel); backdrop-filter: var(--frost);
+  }
+  #help p { margin: 0 0 7px; color: var(--ink-dim); } #help p:last-child { margin: 0; }
+  #help b { font-weight: 500; color: var(--ink); }
+
+  /* плашка свойств у выделенного объекта: одна сетка в две колонки, у всех строк общий шаг и линия снизу */
+  #obar {
+    position: absolute; z-index: 3; transform: translateY(-100%); width: 376px; padding: 4px 10px 10px;
+    background: var(--panel); backdrop-filter: var(--frost);
+    font: var(--type-text)/1.35 var(--font-sans); color: var(--ink); letter-spacing: 0; white-space: nowrap; cursor: default;
+  }
+  #stage.busy #obar { display: none; }
+  #obar .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: end; }
+  #obar .lad-p { width: auto; min-width: 0; margin: 0; padding: 6px 0 0; }
+  #obar .lad-p-slot, #obar .lad-p-unit:empty { display: none; }
+  #obar .seg { padding: 0; margin-top: 10px; }
+  #obar .seg button { padding: 6px 0; }
+  #obar .head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 27px; margin-top: 12px;
+    font-size: var(--type-caps); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-dim);
+  }
+  #obar .head input {
+    width: calc(50% - 6px); height: 23px; font: var(--type-text) var(--font-sans); letter-spacing: 0; text-transform: none;
+    color: var(--ink); border: 0; outline: 0; padding: 0 6px; background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  #obar .head input.off { visibility: hidden; }
+  #obar select {
+    width: 100%; height: 27px; margin-bottom: 3px; font: inherit; color: var(--ink); border: 0; outline: 0; padding: 0 6px; border-radius: 0;
     background: color-mix(in srgb, var(--ink) 8%, transparent);
   }
-  .field select:focus-visible, .field input:focus-visible { outline: 1px solid var(--ink); }
-  .field option { color: #111; }
-  .act { display: block; width: calc(100% - 2 * var(--pad)); margin: 0 var(--pad) 10px; padding: 7px 0; background: var(--ink); color: #111; }
+  .nf {
+    display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; column-gap: 5px; padding: 6px 0 5px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); cursor: text;
+  }
+  .nf:focus-within { border-bottom-color: var(--ink); }
+  .nf span { color: var(--ink-dim); }
+  .nf input {
+    width: 6ch; padding: 0; border: 0; outline: 0; background: none; text-align: right;
+    font: var(--type-text) var(--font-mono); color: var(--ink);
+  }
+  .nf i { font: normal var(--type-text) var(--font-mono); color: var(--ink-dim); }
+
+  /* экспорт картинки: управление стоит на самой рамке */
+  #frame .out { position: absolute; left: -1px; top: calc(100% + 6px); display: flex; align-items: center; gap: 6px; font: var(--type-text)/1.35 var(--font-sans); }
+  #frame .out .seg { padding: 0; } #frame .out .seg button { padding: 6px 10px; background: var(--panel); backdrop-filter: var(--frost); color: var(--ink); }
+  #frame .out .seg button.on { background: var(--ink); color: var(--on-ink); }
+  #frame .out .note { padding: 6px 4px; color: var(--paper-ink); white-space: nowrap; font-family: var(--font-mono); }
+
+  /* чистый экран */
+  .clean #panel, .clean #add, .clean #bar, .clean #obar, .clean #light, .clean #frame, .clean #grid,
+  .clean .grip, .clean .series, .clean #corner .menu { display: none !important; }
+  .clean .el.sel { outline: 0; }
+  .clean #corner .tb { opacity: .4; } .clean #corner .tb:hover { opacity: 1; }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
 </svg>
 
 <canvas id="gl"></canvas>
@@ -136,6 +209,9 @@
 <div id="stage"><div id="world"></div></div>
 <div class="series">linza.<a href="https://pustota.link">pustota.link</a></div>
 <aside class="panel" id="panel"></aside>
+<div id="add" class="menu"></div>
+<div id="bar"></div>
+<div id="corner"></div>
 
 <script type="module">
 import { param } from './controls/controls.js';
@@ -332,7 +408,7 @@ lightEl.id = 'light';
 lightEl.innerHTML = '<div class="ray"></div><div class="dot" data-h="move"></div><div class="knob" data-h="turn"></div><span class="num"></span>';
 
 function render() {
-  world.replaceChildren();
+  for (const n of world.querySelectorAll(':scope > .el')) n.remove();
   for (const el of state.els) {
     const k = KIND[el.kind], n = document.createElement('div');
     n.className = 'el ' + el.kind + (k.glass ? ' glass m-' + el.mat : '') + (el.id === selected ? ' sel' : '');
@@ -355,12 +431,12 @@ function render() {
     }
     if (el.id === selected) n.insertAdjacentHTML('beforeend',
       (el.kind === 'text' ? '<div class="grip wide" data-h="wide"></div>' : '') + '<div class="grip" data-h="size"></div>');
-    world.append(n);
+    world.insertBefore(n, lightEl);
   }
-  world.append(lightEl);
   placeLight();
-  if (exportOn) { world.append(frameEl); placeFrame(); }
-  syncPic();
+  frameEl.hidden = !exportOn;
+  if (exportOn) placeFrame();
+  syncObar();
   dirty = true;
 }
 
@@ -397,8 +473,9 @@ function placeLight() {
 const byId = id => state.els.find(e => e.id === id);
 
 function drag(down, onMove) {
-  const move = e => { onMove(e.clientX - down.clientX, e.clientY - down.clientY, e); };
+  const move = e => { stage.classList.add('busy'); onMove(e.clientX - down.clientX, e.clientY - down.clientY, e); };
   const up = () => {
+    stage.classList.remove('busy');
     removeEventListener('pointermove', move); removeEventListener('pointerup', up);
     commit();
   };
@@ -530,7 +607,7 @@ lightEl.querySelector('.num').addEventListener('click', e => {
 
 let clip = null;
 addEventListener('keydown', e => {
-  if (editing || e.target.matches?.('input')) return;
+  if (editing || e.target.matches?.('input, select')) return;
   const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
   if (e.key === 'Enter' && selected) { e.preventDefault(); return startEdit(byId(selected)); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
@@ -603,31 +680,76 @@ const body = panel.querySelector('.panel-body');
 
 const gVar = group(body, 'Вариант');
 const varSeg = seg(gVar, Object.entries(VARIANTS).map(([id, v]) => [id, v.name]), id => { state.variant = id; fillVariant(); dirty = true; }, state.variant);
+Object.values(VARIANTS).forEach((v, i) => gVar.querySelector('.seg').children[i].title = v.note);
 const varBox = document.createElement('div');
 gVar.append(varBox);
 function fillVariant() {
-  const v = VARIANTS[state.variant];
-  varBox.innerHTML = '<div class="note"></div>';
-  varBox.firstChild.textContent = v.note;
-  for (const s of v.params) bind(varBox, state.variant + '.', s);
+  varBox.replaceChildren();
+  for (const s of VARIANTS[state.variant].params) bind(varBox, state.variant + '.', s);
 }
 fillVariant();
 
-const gAdd = group(body, 'Добавить');
-seg(gAdd, [['plate', 'Плашка'], ['button', 'Кнопка'], ['tag', 'Тег'], ['text', 'Текст']], kind => {
-  const el = make(kind, sn(innerWidth * .3 + Math.random() * 120 - pan.x), sn(innerHeight * .3 + Math.random() * 120 - pan.y));
-  state.els.push(el); selected = el.id; render(); commit();
-});
+const gLight = group(body, 'Свет');
+for (const s of COMMON) bind(gLight, '', s);
+const gWall = group(body, 'Стена и тень');
+for (const s of [...WALL, ...SHADE]) bind(gWall, '', s);
 
+/* ───────── кнопки и списки ───────── */
+
+const tb = (host, text, onclick) => host.appendChild(Object.assign(document.createElement('button'), { className: 'tb', textContent: text, onclick }));
+const icon = id => `<svg class="icon"><use href="#i-${id}"/></svg>`;
+const tbIcon = (host, id, title, onclick) => host.appendChild(Object.assign(document.createElement('button'), { className: 'tb ic', innerHTML: icon(id), title, onclick }));
+const closePops = () => { for (const p of document.querySelectorAll('.pop')) p.hidden = true; for (const b of document.querySelectorAll('.menu > .tb.on')) b.classList.remove('on'); };
+function menu(btn, dir, items) {
+  const pop = btn.parentElement.appendChild(Object.assign(document.createElement('div'), { className: 'pop ' + dir, hidden: true }));
+  for (const [label, fn] of items) tb(pop, label, () => { closePops(); fn(); });
+  btn.onclick = () => { const open = pop.hidden; closePops(); pop.hidden = !open; btn.classList.toggle('on', open); };
+}
+addEventListener('pointerdown', e => { if (!e.target.closest?.('.menu')) closePops(); });
+
+/* «+» — добавить объект */
 const filePick = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,.svg', multiple: true });
 filePick.onchange = () => { [...filePick.files].forEach((f, i) => addImage(f, viewMid()[0] + i * 24, viewMid()[1] + i * 24)); filePick.value = ''; };
-gAdd.append(Object.assign(document.createElement('button'), { className: 'act', textContent: 'Картинка или SVG', onclick: () => filePick.click() }));
-gAdd.insertAdjacentHTML('beforeend', '<div class="note">Файл можно бросить на холст или вставить из буфера.</div>');
+const addKind = kind => () => {
+  const el = make(kind, sn(innerWidth * .3 + Math.random() * 120 - pan.x), sn(innerHeight * .3 + Math.random() * 120 - pan.y));
+  state.els.push(el); selected = el.id; render(); commit();
+};
+const addBox = document.getElementById('add');
+menu(tbIcon(addBox, 'plus', 'Добавить объект'), 'up', [
+  ['Плашка', addKind('plate')], ['Кнопка', addKind('button')], ['Тег', addKind('tag')], ['Текст', addKind('text')],
+  ['Картинка или SVG', () => filePick.click()],
+]);
+
+/* ───────── плашка свойств у выделенного объекта ───────── */
+
+const div = (host, className) => host.appendChild(Object.assign(document.createElement('div'), { className }));
+const obar = Object.assign(document.createElement('div'), { id: 'obar', hidden: true });
+
+/* размер числом: то же, что тянется за ручки */
+function numField(host, label, get, set) {
+  const box = host.appendChild(Object.assign(document.createElement('label'), { className: 'nf',
+    innerHTML: `<span>${label}</span><input inputmode="decimal" spellcheck="false"><i>px</i>` }));
+  const input = box.querySelector('input');
+  input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = ''; input.blur(); } };
+  input.onchange = () => {
+    const v = parseFloat(input.value.replace(',', '.')), el = byId(selected);
+    if (el && Number.isFinite(v) && v > 0) {
+      set(el, v);
+      if (el.kind === 'text') fit(el);
+      commit();
+    }
+    render();
+  };
+  return { box, sync: el => { if (document.activeElement !== input) input.value = +get(el).toFixed(1); } };
+}
+const sizeRow = div(obar, 'grid');
+const fW = numField(sizeRow, 'Ширина', el => el.w, (el, v) => { if (el.kind === 'image') el.h = v * el.h / el.w; el.w = v; });
+const fH = numField(sizeRow, 'Высота', el => el.h, (el, v) => { if (el.kind === 'image') el.w = v * el.w / el.h; el.h = v; });
+const fS = numField(sizeRow, 'Кегль', el => el.fs, (el, v) => { el.fs = v; });
 
 const MATS = [['lens', 'Линза'], ['flat', 'Плоское'], ['matte', 'Матовое'], ['solid', 'Плотный']];
-const gPic = group(body, 'Материал'), picSec = gPic.parentElement;
-const picSeg = Object.assign(document.createElement('div'), { className: 'seg',
-  innerHTML: MATS.map(([m, t]) => `<button data-m="${m}">${t}</button>`).join('') });
+const picSeg = obar.appendChild(Object.assign(document.createElement('div'), { className: 'seg',
+  innerHTML: MATS.map(([m, t]) => `<button data-m="${m}">${t}</button>`).join('') }));
 picSeg.onclick = e => {
   const m = e.target.dataset.m, el = byId(selected);
   if (!m || !el) return;
@@ -635,31 +757,55 @@ picSeg.onclick = e => {
   if (el.kind === 'image') el.alpha = m === 'solid' ? 1 : .18;
   render(); commit();
 };
-gPic.append(picSeg);
-const picAlpha = param(gPic, { label: 'Видимость', min: 0, max: 1, step: .01, value: 1,
+const alphaRow = div(obar, 'grid');
+const picAlpha = param(alphaRow, { label: 'Видимость', min: 0, max: 1, step: .01, value: 1,
   hint: 'Насколько видна сама картинка; на свет не влияет',
-  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; render(); } } });
-function syncPic() {
-  const el = byId(selected), on = !!el && el.kind !== 'text';
-  picSec.hidden = !on;
-  if (!on) return;
+  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; imgNodes.get(el.id).style.opacity = v; } } });
+
+/* текст: сверху — этот блок, под заголовком — то, что общее для всех текстов */
+const txtBox = div(obar, '');
+txtBox.innerHTML = `<div class="head"><span>Все тексты</span><input class="off" placeholder="Название, Enter" spellcheck="false"></div>` +
+  `<div class="grid"><select>${Object.keys(FONTS).map(f => `<option>${f}</option>`).join('')}` +
+  `<option value="">Другой с Google Fonts…</option></select></div>`;
+const fontSel = txtBox.querySelector('select'), fontIn = txtBox.querySelector('input');
+fontSel.onchange = () => {
+  fontIn.classList.toggle('off', fontSel.value !== '');
+  fontSel.value ? setFont(fontSel.value) : fontIn.focus();
+};
+fontIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') setFont(fontIn.value); };
+for (const s of TYPE) bind(txtBox.lastChild, '', { ...s, then: refit });
+
+function syncObar() {
+  const el = byId(selected);
+  obar.hidden = !el;
+  if (!el) return;
+  const text = el.kind === 'text';
+  obar.style.left = el.x + 'px'; obar.style.top = el.y - 12 + 'px';
+  fH.box.hidden = text; fS.box.hidden = !text;
+  for (const f of [fW, text ? fS : fH]) f.sync(el);
+  picSeg.hidden = text; txtBox.hidden = !text;
+  alphaRow.hidden = el.kind !== 'image';
   for (const b of picSeg.children) b.classList.toggle('on', b.dataset.m === el.mat);
-  picAlpha.el.hidden = el.kind !== 'image';
   if (el.kind === 'image') picAlpha.set(el.alpha);
 }
 
-const gText = group(body, 'Текст');
-gText.insertAdjacentHTML('beforeend', `<div class="field"><select>${
-  Object.keys(FONTS).map(f => `<option>${f}</option>`).join('')}<option value="">Другой с Google Fonts…</option></select>` +
-  `<input hidden placeholder="Название, затем Enter" spellcheck="false"></div>`);
-const fontSel = gText.querySelector('select'), fontIn = gText.querySelector('input');
-fontSel.onchange = () => {
-  fontIn.hidden = fontSel.value !== '';
-  fontSel.value ? setFont(fontSel.value) : fontIn.focus();
-};
-fontIn.onkeydown = e => { if (e.key === 'Enter') setFont(fontIn.value); };
-for (const s of TYPE) bind(gText, '', { ...s, then: refit });
-gText.insertAdjacentHTML('beforeend', '<div class="note">Правка — двойной щелчок или Enter. В блоке Enter переносит строку, Esc завершает. Уголок — размер, ручка справа — ширина блока.</div>');
+/* ───────── нижнее меню: состав постоянный, раскрытия ничего не сдвигают ───────── */
+
+const bar = document.getElementById('bar');
+const cell = host => host.appendChild(Object.assign(document.createElement('div'), { className: 'menu' }));
+
+const setPick = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+setPick.onchange = () => { if (setPick.files[0]) loadSettings(setPick.files[0]); setPick.value = ''; };
+function setExport(on) { exportOn = on; render(); }
+menu(tb(cell(bar), 'Импорт'), 'up', [['Картинка или SVG', () => filePick.click()], ['Настройки', () => setPick.click()]]);
+menu(tb(cell(bar), 'Экспорт'), 'up', [['Картинка PNG', () => setExport(!exportOn)], ['Настройки', saveSettings]]);
+
+/* управление выгрузкой — на рамке */
+const outBox = frameEl.appendChild(Object.assign(document.createElement('div'), { className: 'out' }));
+const scaleSeg = seg(outBox, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); }, 2);
+const outNote = outBox.appendChild(Object.assign(document.createElement('div'), { className: 'note' }));
+tb(outBox, 'Скачать PNG', exportPng).classList.add('on');
+tbIcon(outBox, 'x', 'Убрать рамку', () => setExport(false));
 
 const gridEl = document.getElementById('grid');
 function showGrid() {
@@ -667,22 +813,27 @@ function showGrid() {
   gridEl.style.cssText = `display:${P.gridOn ? 'block' : 'none'};background-size:${P.grid}px ${P.grid}px;background-position:${pan.x}px ${pan.y}px;` +
     `background-image:linear-gradient(to right, ${c} 1px, transparent 1px),linear-gradient(to bottom, ${c} 1px, transparent 1px)`;
 }
-const gGrid = group(body, 'Сетка');
-const gridSeg = seg(gGrid, [['', 'Выкл'], ['on', 'Вкл']], v => { P.gridOn = !!v; showGrid(); }, '');
-bind(gGrid, '', { key: 'grid', label: 'Шаг', min: 4, max: 120, value: 39, unit: 'px', mark: 'square', hint: 'К линиям липнут элементы, свет и рамка экспорта', then: showGrid });
+const gridBtn = tb(bar, 'Сетка', () => { P.gridOn = !P.gridOn; gridSeg(P.gridOn); showGrid(); });
+const gridStep = bind(bar, '', { key: 'grid', label: 'Шаг', min: 4, max: 120, value: 39, unit: 'px', mark: 'square', hint: 'К линиям липнут элементы, свет и рамка', then: showGrid });
+const gridSeg = on => { gridBtn.classList.toggle('on', !!on); gridStep.el.classList.toggle('off', !on); };
+gridSeg(false);
 
-const gLight = group(body, 'Свет');
-for (const s of COMMON) bind(gLight, '', s);
-const gShade = group(body, 'Тень');
-for (const s of SHADE) bind(gShade, '', s);
-const gWall = group(body, 'Стена');
-for (const s of WALL) bind(gWall, '', s);
+/* ───────── угол: справка и чистый экран ───────── */
 
-const gOut = group(body, 'Экспорт', { shut: true, onToggle: open => { exportOn = open; render(); } });
-const scaleSeg = seg(gOut, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); }, 2);
-const outNote = Object.assign(document.createElement('div'), { className: 'note' });
-const outBtn = Object.assign(document.createElement('button'), { className: 'act', textContent: 'Скачать PNG', onclick: exportPng });
-gOut.append(outNote, outBtn);
+const corner = document.getElementById('corner');
+const helpCell = cell(corner);
+const help = helpCell.appendChild(Object.assign(document.createElement('div'), { id: 'help', className: 'pop up', hidden: true, innerHTML: `
+  <p><b>Текст.</b> Двойной щелчок или Enter — правка. В блоке Enter переносит строку, Esc завершает. Уголок — размер, ручка справа — ширина блока.</p>
+  <p><b>Объекты.</b> Alt + перетаскивание — копия, Del — удалить, ⌘C и ⌘V, ⌘Z и ⇧⌘Z. Материал — в плашке над выделенным объектом.</p>
+  <p><b>Свет.</b> Точка двигает луч, кольцо поворачивает (Shift — шаг 15°), угол вводится щелчком по числу.</p>
+  <p><b>Холст</b> двигается за пустое место, колесом или с зажатым пробелом.</p>
+  <p><b>Файлы.</b> Картинку, SVG или файл настроек можно бросить на холст; картинку — вставить из буфера. В настройках — ползунки, вариант, шрифт, угол света и размер рамки, без композиции.</p>` }));
+const helpBtn = tb(helpCell, '?', () => { const open = help.hidden; closePops(); help.hidden = !open; helpBtn.classList.toggle('on', open); });
+const eyeBtn = tbIcon(corner, 'eye', 'Чистый экран', () => {
+  const clean = document.body.classList.toggle('clean');
+  eyeBtn.innerHTML = icon(clean ? 'eye-off' : 'eye');
+  eyeBtn.title = clean ? 'Вернуть интерфейс' : 'Чистый экран';
+});
 
 /* настройки файлом: ползунки, вариант, шрифт, угол света, размер рамки — без композиции */
 function saveSettings() {
@@ -704,20 +855,14 @@ async function loadSettings(file) {
   for (const k of ['w', 'h']) if (Number.isFinite(d.frame?.[k])) state.frame[k] = Math.max(16, d.frame[k]);
   varSeg(state.variant); fillVariant();
   for (const k in ctrls) { ctrls[k].set(P[k]); P[k] = ctrls[k].get(); }
-  gridSeg(P.gridOn ? 'on' : ''); scaleSeg(P.scale); showGrid();
+  gridSeg(P.gridOn); scaleSeg(P.scale); showGrid();
   if (typeof d.font === 'string' && d.font !== state.font) {
     fontSel.value = FONTS[d.font] ? d.font : '';
-    fontIn.hidden = fontSel.value !== ''; fontIn.value = d.font;
+    fontIn.classList.toggle('off', fontSel.value !== ''); fontIn.value = d.font;
     await setFont(d.font);
   }
   refit(); commit();
 }
-const setPick = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
-setPick.onchange = () => { if (setPick.files[0]) loadSettings(setPick.files[0]); setPick.value = ''; };
-const gSet = group(body, 'Настройки');
-seg(gSet, [['save', 'Сохранить'], ['load', 'Загрузить']], v => v === 'save' ? saveSettings() : setPick.click());
-gSet.insertAdjacentHTML('beforeend', '<div class="note">Ползунки, вариант, шрифт, угол света и размер рамки — без композиции. Файл настроек можно бросить на холст.</div>');
-
 /* ───────── шрифт ───────── */
 
 function sheet(name, weights) {
@@ -1010,6 +1155,7 @@ function exportPng() {
 
 await loadFaces();
 stage.style.fontFamily = `"${state.font}", sans-serif`;
+world.append(lightEl, frameEl, obar);
 resize();
 seed();
 last = snap();
