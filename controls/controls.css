@@ -9,8 +9,8 @@
   --lad-mono: var(--font-mono, ui-monospace, Consolas, monospace);
 
   position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   column-gap: 7px;
   padding: 6px var(--lad-pad) 0;
@@ -24,26 +24,26 @@
 .lad-p-label { font-size: var(--lad-text); color: color-mix(in srgb, var(--lad-ink) 55%, transparent); }
 .lad-p:hover .lad-p-label, .lad-p.is-live .lad-p-label { color: var(--lad-ink); }
 
-/* число в колонке по самому длинному значению диапазона — ширину ставит скрипт */
+/* число с единицей всегда у правого края линии, пустое место не резервируется */
 .lad-p-num {
+  margin-left: auto;
   font-family: var(--lad-mono); font-size: var(--lad-text);
   text-align: right; font-variant-numeric: tabular-nums;
 }
 .lad-p-unit {
   font-family: var(--lad-mono); font-size: var(--lad-text);
   color: color-mix(in srgb, var(--lad-ink) 55%, transparent);
-  min-width: 2ch;
 }
+.lad-p-unit:empty { display: none; }
 .lad-p.is-live .lad-p-num, .lad-p.is-live .lad-p-unit { color: var(--lad-accent); }
 
-/* знак — последним в строке: слева от него всё постоянной ширины, ему негде ездить */
+/* знак — сразу за подписью: подпись постоянной длины, ему негде ездить */
 .lad-p-mark { width: 14px; height: 14px; display: block; color: color-mix(in srgb, var(--lad-ink) 55%, transparent); }
 .lad-p:hover .lad-p-mark, .lad-p.is-live .lad-p-mark { color: var(--lad-ink); }
-.lad-p-slot { width: 14px; display: block; }
 
 /* линия и есть дорожка: доля закраски и есть диапазон */
 .lad-p-line {
-  grid-column: 1 / -1; position: relative; height: 1px; margin-top: 5px;
+  width: 100%; position: relative; height: 1px; margin-top: 5px;
   background: color-mix(in srgb, var(--lad-ink) 14%, transparent);
 }
 .lad-p-fill {
@@ -54,25 +54,55 @@
 .lad-p.is-live .lad-p-fill { background: var(--lad-accent); }
 
 /* широкая полоса — только там, где картинка говорит о материале, а не о параметре */
-.lad-p-band { grid-column: 1 / -1; position: relative; height: 18px; margin-top: 4px; }
+.lad-p-band { width: 100%; position: relative; height: 18px; margin-top: 4px; }
 .lad-p-band svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .lad-p-edit {
+  /* цифры стоят там же, где стояли в числе: поля нет, подложка — тенью */
   font-family: var(--lad-mono); font-size: var(--lad-text); color: var(--lad-ink);
+  line-height: inherit; font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--lad-ink) 12%, transparent);
-  border: 0; outline: 0; text-align: right; padding: 0 2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lad-ink) 12%, transparent);
+  border: 0; outline: 0; text-align: right; padding: 0; margin: 0 0 0 auto;
+  height: 1lh; box-sizing: content-box;
 }
 
 /* пояснение раздвигает строки под собой, а не закрывает их */
 .lad-p-hint {
-  grid-column: 1 / -1; overflow: hidden; height: 0; opacity: 0;
-  padding-top: 5px; font-size: 10px; line-height: 1.4;
+  width: 100%; overflow: hidden; height: 0; opacity: 0;
+  font-size: 10px; line-height: 1.4;
   color: color-mix(in srgb, var(--lad-ink) 55%, transparent);
-  transition: height .14s, opacity .14s;
+  transition: height .14s, opacity .14s, margin-top .14s;
   pointer-events: none;
 }
-.lad-p.is-hint .lad-p-hint { opacity: 1; }
+.lad-p.is-hint .lad-p-hint { opacity: 1; margin-top: 5px; }
+
+/* панель и группа: сворачиваются обе, развёрнуты по умолчанию */
+.lad-fold {
+  --lad-ink: var(--ink, #e7e7eb);
+  --lad-pad: var(--pad, 10px);
+  --lad-text: var(--type-text, 13px);
+  --lad-small: var(--type-small, 11px);
+}
+.lad-fold > summary {
+  display: flex; align-items: center; gap: 6px;
+  list-style: none; cursor: pointer; user-select: none;
+  color: var(--lad-ink); font-weight: 500;
+}
+.lad-fold > summary::-webkit-details-marker { display: none; }
+.lad-fold > summary:focus-visible { outline: 2px solid var(--lad-ink); outline-offset: -2px; }
+.lad-fold-mark { width: 14px; height: 14px; flex: none; transition: transform .15s; }
+.lad-fold:not([open]) > summary .lad-fold-mark { transform: rotate(-90deg); }
+
+.lad-panel > summary { padding: 8px var(--lad-pad); font-size: var(--lad-text); }
+
+.lad-group { border-top: 1px solid color-mix(in srgb, var(--lad-ink) 10%, transparent); }
+.lad-group > summary {
+  padding: 9px var(--lad-pad) 5px;
+  font-size: var(--lad-small); letter-spacing: .06em; text-transform: uppercase;
+}
+.lad-group > .lad-fold-body { padding-bottom: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .lad-p-hint { transition: none; }
+  .lad-p-hint, .lad-fold-mark { transition: none; }
 }

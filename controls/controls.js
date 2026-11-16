@@ -5,9 +5,17 @@
 //                  mark: 'ray', hint: 'Направление перехода', onInput: v => draw(v) });
 //
 // spec: label, min, max, step, value, start, unit, onInput
-//       mark  — 'ray' (угол) | 'square' (размер) | 'curve' (спад) | null
+//       mark  — что параметр делает с материалом:
+//               'ray' (угол) | 'square' (размер) | 'curve' (спад) | 'corner' (скругление)
+//               | 'bevel' (фаска) | 'stroke' (толщина) | 'blur' (размытие) | 'grain' (зерно)
+//               | 'wave' (искажение) | 'merge' (слияние) | null
+//               или своя функция (t, value) => разметка svg 14×14; t — доля диапазона
 //       band  — 'data' рисует широкую полосу из чисел, которые вернёт data()
 //       hint  — одна строка пояснения, выезжает по задержке курсора
+//
+//   const box = panel(host, 'Студия');          // сворачивается вся панель
+//   const body = group(box, 'Материал');        // сворачивается каждая группа
+//   param(body, { label: 'Зерно', … });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const snap = (v, step) => +(Math.round(v / step) * step).toFixed(10);
@@ -18,6 +26,38 @@ const tidy = (n, dec) => n.toFixed(dec).replace('-', '−');
 let quietUntil = 0;
 
 function drawMark(kind, t, value) {
+  if (typeof kind === 'function') return kind(t, value);
+  const f = n => n.toFixed(2);
+  const line = 'fill="none" stroke="currentColor"';
+  if (kind === 'corner') {
+    const r = t * 10;
+    return `<path d="M2 12V${f(2 + r)}A${f(r)} ${f(r)} 0 0 1 ${f(2 + r)} 2H12" ${line} stroke-width="1.1"/>`;
+  }
+  if (kind === 'bevel') {
+    const c = t * 9;
+    return `<path d="M2 12V${f(2 + c)}L${f(2 + c)} 2H12" ${line} stroke-width="1.1" stroke-linejoin="round"/>`;
+  }
+  if (kind === 'stroke') {
+    return `<line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="${f(0.6 + t * 9)}"/>`;
+  }
+  if (kind === 'blur') {
+    return `<circle cx="7" cy="7" r="${f(2.5 + t * 4)}" fill="currentColor" opacity=".18"/>
+      <circle cx="7" cy="7" r="${f(2.5 + t * 2)}" fill="currentColor" opacity=".3"/>
+      <circle cx="7" cy="7" r="2.5" fill="currentColor"/>`;
+  }
+  if (kind === 'grain') {
+    const dots = [[3, 3], [7, 2], [11, 4], [4, 7], [9, 6], [12, 9], [2, 11], [6, 11], [10, 12], [7, 8], [1, 6], [12, 1]];
+    return dots.slice(0, Math.round(1 + t * (dots.length - 1)))
+      .map(([x, y]) => `<rect x="${x}" y="${y}" width="1.2" height="1.2" fill="currentColor"/>`).join('');
+  }
+  if (kind === 'wave') {
+    const pts = Array.from({ length: 25 }, (_, i) => `${f(1 + i / 2)},${f(7 + Math.sin(i / 24 * Math.PI * 3) * t * 5.5)}`);
+    return `<polyline points="${pts.join(' ')}" ${line} stroke-width="1.1" stroke-linejoin="round"/>`;
+  }
+  if (kind === 'merge') {
+    const d = 4.5 - t * 3.2;
+    return `<circle cx="${f(7 - d)}" cy="7" r="2.6" ${line}/><circle cx="${f(7 + d)}" cy="7" r="2.6" ${line}/>`;
+  }
   if (kind === 'ray') {
     const a = value * Math.PI / 180;
     return `<circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1" opacity=".3"/>
@@ -51,6 +91,23 @@ function drawBand(values, t) {
   }).join('');
 }
 
+// chevron-down из Lucide (MIT), вложен, чтобы кит не зависел от спрайта страницы
+const CHEVRON = `<svg class="lad-fold-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+
+function fold(host, className, title) {
+  const el = document.createElement('details');
+  el.className = className;
+  el.open = true;
+  el.innerHTML = `<summary>${CHEVRON}<span></span></summary><div class="lad-fold-body"></div>`;
+  el.querySelector('summary span').textContent = title;
+  host.append(el);
+  return el.querySelector('.lad-fold-body');
+}
+
+export const panel = (host, title) => fold(host, 'lad-fold lad-panel', title);
+export const group = (host, title) => fold(host, 'lad-fold lad-group', title);
+
 export function param(host, spec) {
   const { label, min = 0, max = 100, step = 1, unit = '', mark = null, band = null,
           data = null, hint = '', onInput } = spec;
@@ -64,9 +121,9 @@ export function param(host, spec) {
   el.tabIndex = 0;
   el.innerHTML =
     `<span class="lad-p-label"></span>` +
+    (mark ? `<svg class="lad-p-mark" viewBox="0 0 14 14" fill="none"></svg>` : '') +
     `<span class="lad-p-num"></span>` +
     `<span class="lad-p-unit"></span>` +
-    (mark ? `<svg class="lad-p-mark" viewBox="0 0 14 14" fill="none"></svg>` : `<span class="lad-p-slot"></span>`) +
     (band ? `<div class="lad-p-band"><svg viewBox="0 0 100 18" preserveAspectRatio="none"></svg></div>` : '') +
     `<div class="lad-p-line"><div class="lad-p-fill"></div></div>` +
     (hint ? `<div class="lad-p-hint"></div>` : '');
@@ -84,7 +141,6 @@ export function param(host, spec) {
   if ($hint) $hint.textContent = hint;
 
   const widest = Math.max(tidy(min, dec).length, tidy(max, dec).length);
-  $num.style.minWidth = widest + 'ch';
 
   const show = fire => {
     const t = (value - min) / span;
