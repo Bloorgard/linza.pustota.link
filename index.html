@@ -91,9 +91,15 @@
   #light .dot { width: 14px; height: 14px; background: var(--accent); cursor: move; }
   #light .knob { width: 10px; height: 10px; border: 1.5px solid var(--accent); background: #fff; cursor: crosshair; }
   #light .num {
-    position: absolute; left: 12px; top: -26px; font-family: var(--font-mono); font-size: var(--type-text);
-    color: var(--paper-ink); cursor: text; padding: 0 2px; transform: scale(var(--inv, 1)); transform-origin: -12px 26px;
+    position: absolute; z-index: 1; white-space: nowrap; font: var(--type-text) var(--font-mono);
+    background: rgba(255, 255, 255, .94); color: var(--paper-ink); padding: 2px 5px; cursor: text;
+    transform: translate(calc(3px * var(--inv, 1)), -50%) scale(var(--inv, 1)); transform-origin: left center;
   }
+  #light button.num { opacity: 0; pointer-events: none; }
+  #light:has(.knob:hover) .angle, #light[data-drag="turn"] .angle,
+  #light:has(.hw:hover) .nw, #light[data-drag="width"] .nw,
+  #light:has(.he:hover) .ne, #light[data-drag="edge"] .ne,
+  #light button.num:is(:hover, :focus-visible) { opacity: 1; pointer-events: auto; }
   #light .band { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
   #light .band i { position: absolute; left: -4000px; width: 8000px; border-top: calc(1px * var(--inv, 1)) dashed var(--accent); opacity: .45; }
   #light .band .e1 { top: var(--w); } #light .band .e2 { top: calc(-1 * var(--w)); }
@@ -103,18 +109,15 @@
   #light .hw, #light .he { position: absolute; pointer-events: auto; background: #fff; border: 1.5px solid var(--accent); transform: translate(-50%, -50%) scale(var(--inv, 1)); }
   #light .hw { left: 0; top: var(--w); width: 8px; height: 8px; cursor: ns-resize; }
   #light .he { left: var(--s); top: calc(var(--w) + var(--e)); width: 8px; height: 8px; border-radius: 50%; cursor: ns-resize; }
-  #light .lab { left: 0; top: 0; transform: translate(calc(10px * var(--inv, 1)), calc(-6px * var(--inv, 1))) scale(var(--inv, 1)); transform-origin: 0 0; }
-  #light input {
-    position: absolute; left: 12px; top: -28px; width: 6ch; font: var(--type-text) var(--font-mono);
-    border: 0; outline: 0; background: #fff; color: var(--paper-ink); padding: 1px 2px; transform: scale(var(--inv, 1)); transform-origin: -12px 28px;
-  }
+  #light input.num { width: 7ch; border: 0; }
 
   /* панель */
   .panel {
-    position: fixed; right: 16px; top: 14px; z-index: 6; width: 264px; max-height: calc(100% - 76px);
+    --frost: blur(12px) saturate(1.2);
+    position: fixed; right: 0; top: 14px; z-index: 6; width: 232px; max-height: calc(100% - 76px);
     overflow: auto; background: var(--panel); backdrop-filter: var(--frost);
   }
-  .panel-head { display: flex; align-items: center; gap: 6px; padding: 9px var(--pad); cursor: pointer; }
+  .panel-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 9px var(--pad); cursor: pointer; }
   .panel.shut .panel-body { display: none; }
   .chev { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.5; fill: none; flex: none; transition: transform .12s; }
   .shut > .panel-head .chev, .shut > .group-head .chev { transform: rotate(-90deg); }
@@ -145,6 +148,11 @@
 
   #add { position: fixed; left: 50%; bottom: 14px; z-index: 6; transform: translateX(-50%); }
   #add > .brush-toggle { position: absolute; right: calc(100% + 6px); top: 0; }
+  .sway-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .sway-toggle { margin: 4px var(--pad) 0 0; }
+  .sway-toggle span { display: block; padding: 3px 5px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+  .brush-size { background: var(--panel); backdrop-filter: var(--frost); }
+  #add > .brush-size { position: absolute; right: calc(100% + 42px); bottom: 0; width: 186px; }
   #add .pop { left: 50%; transform: translateX(-50%); }
   #bar { position: fixed; left: 16px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 6px; }
   #bar .lad-p, #obar .lad-p { width: 132px; margin: 0; padding: 2px 0 4px; }
@@ -158,9 +166,9 @@
   #help p { margin: 0 0 7px; color: var(--ink-dim); } #help p:last-child { margin: 0; }
   #help b { font-weight: 500; color: var(--ink); }
 
-  /* плашка свойств у выделенного объекта: одна сетка в две колонки, у всех строк общий шаг и линия снизу */
+  /* плашка свойств у выделенного объекта */
   #obar {
-    position: absolute; z-index: 3; transform: translateY(-100%) scale(var(--inv, 1)); transform-origin: 0 100%; width: 376px; padding: 4px 10px 10px;
+    position: absolute; z-index: 3; transform: translateY(-100%) scale(var(--inv, 1)); transform-origin: 0 100%; width: 272px; padding: 4px 10px 10px;
     background: var(--panel); backdrop-filter: var(--frost);
     font: var(--type-text)/1.35 var(--font-sans); color: var(--ink); letter-spacing: 0; white-space: nowrap; cursor: default;
   }
@@ -170,28 +178,22 @@
   #obar .seg { padding: 0; margin-top: 10px; }
   #obar .seg button { padding: 6px 0; }
   #obar .head {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 27px; margin-top: 12px;
+    margin: 9px 0 5px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
     font-size: var(--type-caps); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-dim);
   }
-  #obar .head input {
-    width: calc(50% - 6px); height: 23px; font: var(--type-text) var(--font-sans); letter-spacing: 0; text-transform: none;
-    color: var(--ink); border: 0; outline: 0; padding: 0 6px; background: color-mix(in srgb, var(--ink) 8%, transparent);
+  #obar .font-row { display: flex; align-items: center; gap: 8px; }
+  #obar .font-row label, .nf > span { color: var(--ink-dim); }
+  #obar .font-row select, #obar .font-row input {
+    flex: 1; min-width: 0; height: 27px; font: inherit; color: var(--ink); border: 0; padding: 0 6px;
+    border-radius: 0; background: color-mix(in srgb, var(--ink) 8%, transparent);
   }
-  #obar .head input.off { visibility: hidden; }
-  #obar select {
-    width: 100%; height: 27px; margin-bottom: 3px; font: inherit; color: var(--ink); border: 0; outline: 0; padding: 0 6px; border-radius: 0;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  .nf {
-    display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; column-gap: 5px; padding: 6px 0 5px;
-    border-bottom: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); cursor: text;
-  }
-  .nf:focus-within { border-bottom-color: var(--ink); }
-  .nf span { color: var(--ink-dim); }
-  .nf input {
-    width: 6ch; padding: 0; border: 0; outline: 0; background: none; text-align: right;
-    font: var(--type-text) var(--font-mono); color: var(--ink);
-  }
+  #obar .font-row input.off { display: none; }
+  .nf { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-top: 4px; cursor: text; }
+  .nf .value { display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 5px; background: rgba(255,255,255,.65);
+    border: 1px solid color-mix(in srgb, var(--ink) 17%, transparent); }
+  .nf:focus-within .value { border-color: var(--ink); }
+  .nf input { width: 5ch; padding: 0; border: 0; outline: 0; background: none; text-align: right;
+    font: var(--type-text) var(--font-mono); color: var(--ink); }
   .nf i { font: normal var(--type-text) var(--font-mono); color: var(--ink-dim); }
 
   /* экспорт картинки: управление стоит на самой рамке */
@@ -241,7 +243,9 @@
 
   /* под палец: видимый размер прежний, ловится шире */
   @media (pointer: coarse) {
+    .sway-toggle { align-self: stretch; display: grid; align-content: start; min-height: 44px; margin: 0; padding: 4px var(--pad) 0 0; }
     #light .dot::after, #light .knob::after, #light .hw::after, #light .he::after, .grip::after { content: ''; position: absolute; inset: -14px; }
+    #light .knob::after { inset: -20px; }
     #frame .t { top: -14px; height: 28px; } #frame .b { bottom: -14px; height: 28px; }
     #frame .l { left: -14px; width: 28px; } #frame .r { right: -14px; width: 28px; }
   }
@@ -331,7 +335,7 @@ const VARIANTS = {
 const COMMON = [
   { key: 'soft', label: 'Мягкость', min: 0, max: 1, step: .01, value: .67, mark: 'curve', hint: 'Размытие краёв с расстоянием' },
   { key: 'disp', label: 'Радуга', min: 0, max: 1, step: .01, value: .65, hint: 'Насколько расходятся цвета' },
-  { key: 'gain', label: 'Сила', min: 0, max: 3, step: .01, value: 1.57, hint: 'Яркость преломлённого света' },
+  { key: 'gain', label: 'Сила преломления', min: 0, max: 3, step: .01, value: 1.57, hint: 'Яркость преломлённого света' },
   { key: 'sway', label: 'Качание', min: 0, max: 12, step: .5, value: 12, unit: '°', hint: 'Свет слегка покачивается сам' },
 ];
 const WALL = [
@@ -344,8 +348,8 @@ const SHADE = [
   { key: 'shGlass', label: 'От стекла', min: 0, max: 1, step: .01, value: .53, hint: 'Тень плашек, кнопок и стеклянных картинок' },
   { key: 'jit', label: 'Шум тени', min: 0, max: 1, step: .01, value: 1, hint: 'Ноль — гладкая тень со слабыми ступенями, больше — зернистая' },
 ];
-const BRUSH = [
-  { key: 'brush', label: 'Толщина', min: 8, max: 160, value: 56, unit: 'px', mark: 'square', hint: 'Толщина нового мазка' },
+const BRUSH_SIZE = { key: 'brush', label: 'Толщина мазка', min: 8, max: 160, value: 56, unit: 'px', mark: 'square', hint: 'Толщина нового мазка' };
+const STROKE_GLASS = [
   { key: 'refr', label: 'Преломление', min: 0, max: 1, step: .01, value: .5, hint: 'Насколько мазок искажает то, что под ним' },
   { key: 'gloss', label: 'Блик', min: 0, max: 1, step: .01, value: .6, hint: 'Блик на мазке, в луче ярче' },
 ];
@@ -360,15 +364,19 @@ const FONTS = {
 };
 
 const P = {};
-for (const s of [...COMMON, ...WALL, ...SHADE, ...BRUSH, ...TYPE]) P[s.key] = s.value;
+for (const s of [...COMMON, ...WALL, ...SHADE, BRUSH_SIZE, ...STROKE_GLASS, ...TYPE]) P[s.key] = s.value;
 Object.assign(P, { gridOn: false, grid: 39, scale: 2, dur: 6 });
 for (const [id, v] of Object.entries(VARIANTS)) for (const s of v.params) P[id + '.' + s.key] = s.value;
 
 const state = { font: 'IBM Plex Sans', variant: 'prism', light: { x: 0, y: 0, ang: 24 }, frame: { x: 0, y: 0, w: 540, h: 675 }, els: [] };
 const mob = matchMedia('(max-width: 700px)');
 let selected = null, editing = null, nextId = 1, exportOn = false, brushOn = false, recording = false;
-let frameDirty = true, texturesDirty = true;
-function invalidateTextures() { frameDirty = texturesDirty = true; }
+const MASK = 1, LOOK = 2, RELIEF = 4;
+let frameDirty = true, texturesDirty = MASK | LOOK | RELIEF;
+function invalidateTextures(layers = MASK | LOOK | RELIEF) {
+  texturesDirty |= layers;
+  frameDirty = true;
+}
 const sn = v => P.gridOn ? Math.round(v / P.grid) * P.grid : v;
 
 const stage = document.getElementById('stage'), world = document.getElementById('world');
@@ -553,7 +561,7 @@ function saveScene() {
   const view = { pan, zoom, width: innerWidth, height: innerHeight };
   const tx = sceneDb.transaction('scenes', 'readwrite');
   tx.onabort = () => sceneSaveError(tx.error);
-  tx.objectStore('scenes').put({ state, params: P, assets, view }, 'last');
+  tx.objectStore('scenes').put({ state, params: P, assets, view, pausedAt: swayPaused ? screenTime : null }, 'last');
   tx.commit?.();
 }
 function saveSceneSoon() {
@@ -594,16 +602,36 @@ async function readScene() {
 
 const lightEl = document.createElement('div');
 lightEl.id = 'light';
-lightEl.innerHTML = '<div class="ray"></div><div class="dot" data-h="move"></div><div class="knob" data-h="turn"></div><span class="num"></span>' +
+lightEl.innerHTML = '<div class="ray"></div><div class="dot" data-h="move"></div><div class="knob" data-h="turn"></div><button class="num angle" aria-label="Угол света"></button>' +
   '<div class="band"><i class="e1"></i><i class="e2"></i><i class="e3"></i><i class="e4"></i><i class="stem"></i>' +
   '<div class="hw" data-h="width"></div><div class="he" data-h="edge"></div></div>' +
-  '<span class="num lab nw"></span><span class="num lab ne"></span>';
+  '<button class="num nw" aria-label="Ширина луча"></button><button class="num ne" aria-label="Край луча"></button>';
+
+function markSelected(node) {
+  node.classList.add('sel');
+  node.insertAdjacentHTML('beforeend', (node.classList.contains('text') ? '<div class="grip wide" data-h="wide"></div>' : '') +
+    '<div class="grip" data-h="size"></div>');
+}
+
+function selectObject(node) {
+  const id = node ? Number(node.dataset.id) : null;
+  if (id === selected) return;
+  const previous = world.querySelector('.el.sel');
+  if (previous) {
+    previous.classList.remove('sel');
+    for (const grip of previous.querySelectorAll('.grip')) grip.remove();
+  }
+  selected = id;
+  if (node) markSelected(node);
+  syncObar();
+  syncMob();
+}
 
 function render() {
   for (const n of world.querySelectorAll(':scope > .el')) n.remove();
   for (const el of state.els) {
     const k = KIND[el.kind], n = document.createElement('div');
-    n.className = 'el ' + el.kind + (k.glass ? ' glass m-' + el.mat : '') + (el.id === selected ? ' sel' : '');
+    n.className = 'el ' + el.kind + (k.glass ? ' glass m-' + el.mat : '');
     n.dataset.id = el.id;
     n.style.cssText = `left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;` +
       `border-radius:${el.kind === 'plate' ? 22 : k.glass ? el.h / 2 : 0}px;` +
@@ -615,8 +643,7 @@ function render() {
       else s.textContent = el.text;
       n.append(s);
     }
-    if (el.id === selected) n.insertAdjacentHTML('beforeend',
-      (el.kind === 'text' ? '<div class="grip wide" data-h="wide"></div>' : '') + '<div class="grip" data-h="size"></div>');
+    if (el.id === selected) markSelected(n);
     world.insertBefore(n, lightEl);
   }
   placeLight();
@@ -654,15 +681,16 @@ function placeLight() {
   const r = 72 / zoom;
   lightEl.querySelector('.ray').style.width = r + 'px';
   kn.style.left = r * Math.cos(a) + 'px'; kn.style.top = r * Math.sin(a) + 'px';
-  lightEl.querySelector('.num').textContent = Math.round(ang) + '°';
+  const angle = lightEl.querySelector('.angle');
+  angle.style.left = kn.style.left; angle.style.top = kn.style.top; angle.textContent = Math.round(ang) + '°';
   const { width: w, edge: e } = state.light, nx = -Math.sin(a), ny = Math.cos(a), q = lightEl.querySelector('.band');
   q.style.transform = `rotate(${ang}deg)`;
   q.style.setProperty('--w', w + 'px'); q.style.setProperty('--e', e + 'px'); q.style.setProperty('--s', 30 / zoom + 'px');
   const nw = lightEl.querySelector('.nw'), ne = lightEl.querySelector('.ne');
-  nw.style.left = nx * w + 'px'; nw.style.top = ny * w + 'px'; nw.textContent = Math.round(w);
+  nw.style.left = nx * w + 'px'; nw.style.top = ny * w + 'px'; nw.textContent = 'Ширина ' + Math.round(w) + ' px';
   const s = 30 / zoom;
   ne.style.left = Math.cos(a) * s + nx * (w + e) + 'px'; ne.style.top = Math.sin(a) * s + ny * (w + e) + 'px';
-  ne.textContent = 'край ' + Math.round(e);
+  ne.textContent = 'Край ' + Math.round(e) + ' px';
   frameDirty = true;
 }
 
@@ -675,6 +703,7 @@ function drag(down, onMove, k = zoom) {
   const move = e => { stage.classList.add('busy'); onMove((e.clientX - down.clientX) / k, (e.clientY - down.clientY) / k, e); };
   const up = () => {
     stopDrag = null;
+    delete lightEl.dataset.drag;
     stage.classList.remove('busy');
     removeEventListener('pointermove', move);
     removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
@@ -761,6 +790,8 @@ stage.addEventListener('pointerdown', e => {
   const h = e.target.dataset.h;
   let node = e.target.closest('.el');
 
+  if (e.target.closest('#light .num')) return;
+  if (['turn', 'width', 'edge'].includes(h)) lightEl.dataset.drag = h;
   if (h === 'move') {
     const o = { ...state.light };
     return drag(e, (dx, dy) => { state.light.x = sn(o.x + dx); state.light.y = sn(o.y + dy); placeLight(); });
@@ -795,7 +826,7 @@ stage.addEventListener('pointerdown', e => {
     if (hit) node = world.querySelector(`[data-id="${hit.id}"]`);
   }
   if (!node) {
-    if (e.target === stage) { if (selected) { selected = null; render(); } panDrag(e); }
+    if (e.target === stage) { selectObject(null); panDrag(e); }
     return;
   }
 
@@ -820,11 +851,22 @@ stage.addEventListener('pointerdown', e => {
   lastDown = { id: el.id, t: now };
   if (e.altKey) {
     el = { ...el, id: nextId++ };
-    state.els.push(el);
-  }
-  selected = el.id; render();
+    state.els.push(el); selected = el.id; render();
+  } else selectObject(node);
   const o = { x: el.x, y: el.y };
-  drag(e, (dx, dy) => { el.x = sn(o.x + dx); el.y = sn(o.y + dy); render(); });
+  drag(e, (dx, dy) => {
+    const x = sn(o.x + dx), y = sn(o.y + dy);
+    if (x === el.x && y === el.y) return;
+    if (!node.isConnected) {
+      if (byId(el.id) !== el) return;
+      node = world.querySelector(`.el[data-id="${el.id}"]`);
+    }
+    el.x = x; el.y = y;
+    node.style.left = x + 'px'; node.style.top = y + 'px';
+    if (selected === el.id) placeObar(el);
+    const glassStroke = el.kind === 'stroke' && el.mat !== 'solid';
+    invalidateTextures(MASK | (glassStroke ? RELIEF : LOOK));
+  });
 });
 
 /* кисть: мазок растёт за указателем, после — обычный объект */
@@ -840,10 +882,12 @@ function paint_(e) {
 }
 function setBrush(on) {
   brushOn = on;
+  brushSize.hidden = !on;
+  if (mob.matches) syncMob();
   stage.classList.toggle('brush', on);
   brushBtn.classList.toggle('on', on);
   brushBtn.setAttribute('aria-pressed', on);
-  if (on && selected) { selected = null; render(); }
+  if (on) selectObject(null);
 }
 
 function startEdit(el) {
@@ -875,6 +919,7 @@ function startEdit(el) {
 function editNum(num, get, set) {
   num.addEventListener('click', () => {
     const input = document.createElement('input');
+    input.setAttribute('aria-label', num.getAttribute('aria-label'));
     input.className = num.className; input.style.cssText = num.style.cssText;
     input.value = Math.round(get());
     num.replaceWith(input); input.focus(); input.select();
@@ -944,12 +989,26 @@ addEventListener('drop', e => {
 /* ───────── панель ───────── */
 
 const chev = '<svg class="chev"><use href="#i-chevron-down"/></svg>';
-function group(host, title, { shut = false, onToggle } = {}) {
+function restoreFold(container, button, key, shut = false) {
+  const storageKey = 'linza:fold:' + key;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved !== null) shut = saved === 'closed';
+  } catch {}
+  container.classList.toggle('shut', shut);
+  button.setAttribute('aria-expanded', String(!shut));
+  button.onclick = () => {
+    const closed = container.classList.toggle('shut');
+    button.setAttribute('aria-expanded', String(!closed));
+    try { localStorage.setItem(storageKey, closed ? 'closed' : 'open'); } catch {}
+  };
+}
+function group(host, title, key, shut = false) {
   const g = document.createElement('section');
-  g.className = 'group' + (shut ? ' shut' : '');
+  g.className = 'group';
   g.innerHTML = `<button class="group-head">${chev}<span></span></button><div class="group-body"></div>`;
   g.querySelector('span').textContent = title;
-  g.querySelector('.group-head').onclick = () => { const open = !g.classList.toggle('shut'); onToggle?.(open); };
+  restoreFold(g, g.querySelector('.group-head'), key, shut);
   host.append(g);
   return g.querySelector('.group-body');
 }
@@ -976,11 +1035,11 @@ const bind = (host, prefix, spec) => ctrls[prefix + spec.key] =
   }, onCommit: saveScene });
 
 const panel = document.getElementById('panel');
-panel.innerHTML = `<div class="panel-head">${chev}<span>Преломление</span></div><div class="panel-body"></div>`;
-panel.querySelector('.panel-head').onclick = () => panel.classList.toggle('shut');
+panel.innerHTML = `<button class="panel-head">${chev}<span>Преломление</span></button><div class="panel-body"></div>`;
+restoreFold(panel, panel.querySelector('.panel-head'), 'panel');
 const body = panel.querySelector('.panel-body');
 
-const gVar = group(body, 'Вариант');
+const gVar = group(body, 'Вариант', 'variant');
 const varSeg = seg(gVar, Object.entries(VARIANTS).map(([id, v]) => [id, v.name]), setVariant, state.variant);
 Object.values(VARIANTS).forEach((v, i) => gVar.querySelector('.seg').children[i].title = v.note);
 const varBox = document.createElement('div');
@@ -994,12 +1053,38 @@ function setVariant(id) {
   state.variant = id; fillVariant(); frameDirty = true; saveScene();
 }
 
-const gLight = group(body, 'Свет');
-for (const s of COMMON) bind(gLight, '', s);
-const gWall = group(body, 'Стена и тень');
+const gLight = group(body, 'Свет', 'light');
+let swayPaused = false, screenTime = 0, timeOffset = 0;
+function syncSwayButton(button) {
+  button.firstElementChild.textContent = swayPaused ? 'Пуск' : 'Пауза';
+  button.title = swayPaused ? 'Продолжить качание' : 'Приостановить качание';
+  button.setAttribute('aria-label', button.title);
+}
+function addSwayButton(row) {
+  const button = document.createElement('button');
+  button.className = 'sway-toggle';
+  button.append(document.createElement('span'));
+  syncSwayButton(button);
+  button.onclick = () => {
+    swayPaused = !swayPaused;
+    if (!swayPaused) timeOffset = performance.now() - screenTime;
+    document.querySelectorAll('.sway-toggle').forEach(syncSwayButton);
+    frameDirty = true;
+    saveScene();
+  };
+  row.append(button);
+}
+for (const s of COMMON) {
+  if (s.key === 'sway') {
+    const row = gLight.appendChild(document.createElement('div'));
+    row.className = 'sway-control';
+    bind(row, '', s); addSwayButton(row);
+  } else bind(gLight, '', s);
+}
+const gWall = group(body, 'Стена и тень', 'wall', true);
 for (const s of [...WALL, ...SHADE]) bind(gWall, '', s);
-const gBrush = group(body, 'Кисть');
-for (const s of BRUSH) bind(gBrush, '', s);
+const gBrush = group(body, 'Стекло мазков', 'glass', true);
+for (const s of STROKE_GLASS) bind(gBrush, '', s);
 
 /* ───────── кнопки и списки ───────── */
 
@@ -1029,6 +1114,8 @@ brushBtn.classList.add('brush-toggle');
 brushBtn.setAttribute('aria-label', 'Кисть');
 brushBtn.setAttribute('aria-pressed', 'false');
 brushBtn.title = 'Рисовать стеклянный мазок, Esc — выйти';
+const brushSize = addBox.appendChild(Object.assign(document.createElement('div'), { className: 'brush-size', hidden: true }));
+bind(brushSize, '', BRUSH_SIZE);
 const addBtn = tbIcon(addBox, 'plus', 'Добавить объект');
 const tools = addBox.appendChild(Object.assign(document.createElement('div'), { className: 'pop up keep', hidden: true }));
 addBtn.onclick = () => { tools.hidden = !tools.hidden; addBtn.classList.toggle('on', !tools.hidden); };
@@ -1043,7 +1130,7 @@ const obar = Object.assign(document.createElement('div'), { id: 'obar', hidden: 
 /* размер числом: то же, что тянется за ручки */
 function numField(host, label, get, set) {
   const box = host.appendChild(Object.assign(document.createElement('label'), { className: 'nf',
-    innerHTML: `<span>${label}</span><input inputmode="decimal" spellcheck="false"><i>px</i>` }));
+    innerHTML: `<span>${label}</span><span class="value"><input inputmode="decimal" spellcheck="false"><i>px</i></span>` }));
   const input = box.querySelector('input');
   input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = ''; input.blur(); } };
   input.onchange = () => {
@@ -1076,13 +1163,13 @@ picSeg.onclick = e => {
 const alphaRow = div(obar, 'grid');
 const picAlpha = param(alphaRow, { label: 'Видимость', min: 0, max: 1, step: .01, value: 1,
   hint: 'Насколько видна сама картинка; на свет не влияет',
-  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; invalidateTextures(); } }, onCommit: saveScene });
+  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; invalidateTextures(LOOK); } }, onCommit: saveScene });
 
 /* текст: сверху — этот блок, под заголовком — то, что общее для всех текстов */
 const txtBox = div(obar, '');
-txtBox.innerHTML = `<div class="head"><span>Все тексты</span><input class="off" placeholder="Название, Enter" spellcheck="false"></div>` +
-  `<div class="grid"><select>${Object.keys(FONTS).map(f => `<option>${f}</option>`).join('')}` +
-  `<option value="">Другой с Google Fonts…</option></select></div>`;
+txtBox.innerHTML = `<div class="head">Все тексты</div>` +
+  `<div class="font-row"><label for="scene-font">Шрифт</label><select id="scene-font">${Object.keys(FONTS).map(f => `<option>${f}</option>`).join('')}` +
+  `<option value="">Другой с Google Fonts…</option></select><input class="off" aria-label="Название шрифта" placeholder="Название, Enter" spellcheck="false"></div><div></div>`;
 const fontSel = txtBox.querySelector('select'), fontIn = txtBox.querySelector('input');
 fontSel.onchange = () => {
   fontIn.classList.toggle('off', fontSel.value !== '');
@@ -1091,12 +1178,15 @@ fontSel.onchange = () => {
 fontIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') setFont(fontIn.value); };
 for (const s of TYPE) bind(txtBox.lastChild, '', { ...s, then: refit });
 
+function placeObar(el) {
+  obar.style.left = el.x + 'px'; obar.style.top = el.y - 12 / zoom + 'px';
+}
 function syncObar() {
   const el = byId(selected);
   obar.hidden = !el;
   if (!el) return;
   const text = el.kind === 'text';
-  obar.style.left = el.x + 'px'; obar.style.top = el.y - 12 / zoom + 'px';
+  placeObar(el);
   fH.box.hidden = text; fS.box.hidden = !text;
   for (const f of [fW, text ? fS : fH]) f.sync(el);
   picSeg.hidden = text; txtBox.hidden = !text;
@@ -1176,12 +1266,12 @@ const NAMES = { plate: 'Плашка', button: 'Кнопка', tag: 'Тег', te
 const editBtn = tbIcon(mHead, 'pencil', 'Править текст', () => startEdit(byId(selected)));
 tbIcon(mHead, 'copy', 'Копия', duplicate);
 tbIcon(mHead, 'trash-2', 'Удалить', removeSel);
-tbIcon(mHead, 'x', 'Снять выделение', () => { selected = null; render(); });
+tbIcon(mHead, 'x', 'Снять выделение', () => selectObject(null));
 
-const GROUPS = { var: 'Вариант', light: 'Свет', wall: 'Стена и тень', brush: 'Кисть' };
+const GROUPS = { var: 'Вариант', light: 'Свет', wall: 'Стена и тень', brush: 'Стекло мазков' };
 let mGroup = 'light', mKey = 'soft';
 const groupSpecs = g => g === 'var' ? VARIANTS[state.variant].params.map(s => [state.variant + '.', s])
-  : ({ light: COMMON, wall: [...WALL, ...SHADE], brush: BRUSH })[g].map(s => ['', s]);
+  : ({ light: COMMON, wall: [...WALL, ...SHADE], brush: STROKE_GLASS })[g].map(s => ['', s]);
 const pick = (label, items, ic) => {
   const c = cell(mRow), b = ic ? tbIcon(c, ic, label) : tb(c, '');
   if (ic) c.classList.add('ic'); else b.innerHTML = `<span></span>${icon('chevron-down')}`;
@@ -1206,6 +1296,8 @@ function fillMob() {
   param(mRuler, { ...s, value: P[key], start: s.value, onInput: v => {
     P[key] = v; ctrls[key]?.set(v); s.then?.(); frameDirty = true;
   }, onCommit: saveScene });
+  mRuler.classList.toggle('sway-control', key === 'sway');
+  if (key === 'sway') addSwayButton(mRuler);
   varBtn.firstChild.textContent = VARIANTS[state.variant].name;
   grpBtn.firstChild.textContent = GROUPS[mGroup];
   mChips.querySelector('.on').scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -1213,6 +1305,7 @@ function fillMob() {
 function syncMob() {
   if (!mob.matches) return;
   const el = byId(selected), out = !el && exportOn;
+  brushSize.hidden = !brushOn || !!el || out;
   mSheet.hidden = !el;
   mRuler.hidden = mChips.hidden = mRow.hidden = !!el || out;
   outBox.hidden = !out;
@@ -1221,8 +1314,8 @@ function syncMob() {
 function setMode() {
   const m = mob.matches;
   document.body.classList.toggle('mob', m);
-  if (m) { mSheet.append(obar); mobBox.insertBefore(outBox, mRow); mRow.append(addBox); fillMob(); }
-  else { world.append(obar); frameEl.append(outBox); document.body.append(addBox); outBox.hidden = false; }
+  if (m) { mSheet.append(obar); mobBox.insertBefore(outBox, mRow); mRow.append(addBox); mobBox.insertBefore(brushSize, mRow); fillMob(); }
+  else { world.append(obar); frameEl.append(outBox); document.body.append(addBox); addBox.append(brushSize); brushSize.hidden = !brushOn; outBox.hidden = false; }
   render();
 }
 mob.addEventListener('change', () => { setMode(); if (mob.matches) fitScene(); });
@@ -1431,44 +1524,69 @@ void finish(vec3 light, float sh) {
 }
 `;
 
-const FRAG = {
-  prism: HEAD + `
+const PRISM = `
+float prismBand(vec2 p, vec2 dl, float j) {
+  float acc = 0.;
+  for (int i = 0; i < 14; i++) {
+    float s = (float(i) + j) / 14., dist = s * u_b * 1.6;
+    vec2 q = p - dl * dist;
+    acc += M(q, blurAt(dist)).r * beam(q) * (1. - s);
+  }
+  return 1. - exp(-acc * .55);
+}
 void main() {
   vec2 p = pos();
-  float j = jit(), sh = shadow(p, u_b, j);
+  float j = jit(), sh = (u_shText == 0. && u_shGlass == 0.) ? 0. : shadow(p, u_b, j);
+  float direct = beam(p) * (1. - sh);
+  if (u_gain == 0.) { finish(vec3(direct), sh); return; }
+  if (u_disp == 0.) {
+    float band = prismBand(p, rot(u_d, radians(u_a)), j);
+    finish(vec3(direct + band * u_gain), sh); return;
+  }
+  vec2 normal = vec2(-u_d.y, u_d.x);
+  float start = dot(p - u_o, normal), edge = u_width + max(u_edge, 1.) + .01;
   vec3 I = vec3(0.), nrm = vec3(0.);
   for (int k = 0; k < 6; k++) {
-    float t = float(k) / 5., acc = 0.;
+    float t = float(k) / 5.;
     vec2 dl = rot(u_d, radians(u_a) + u_disp * .9 * (t - .5));
-    for (int i = 0; i < 14; i++) {
-      float s = (float(i) + j) / 14., dist = s * u_b * 1.6;
-      vec2 q = p - dl * dist;
-      acc += M(q, blurAt(dist)).r * beam(q) * (1. - s);
-    }
     vec3 sc = spec(t);
-    I += sc * (1. - exp(-acc * .55)); nrm += sc;
+    nrm += sc;
+#ifndef WIDE_BEAM
+    float end = start - dot(dl, normal) * (u_b * 1.6);
+    if (min(start, end) > edge || max(start, end) < -edge) continue;
+#endif
+    I += sc * prismBand(p, dl, j);
   }
-  finish(beam(p) * (1. - sh) + I / nrm * u_gain, sh);
-}`,
+  finish(direct + I / nrm * u_gain, sh);
+}`;
 
+const FRAG = {
+  prism: HEAD + PRISM,
   lens: HEAD + `
+uniform highp sampler2D u_contour;
+uniform float u_footprint;
+float glass(vec2 q) {
+  vec2 uv = (q * u_k + u_pan) / u_res;
+  if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) return 0.;
+  return dot(textureLod(u_contour, uv, 0.).rg, vec2(1., 1. / 255.));
+}
 void main() {
   vec2 p = pos();
   float lod = 1. + u_soft * 5., e = exp2(lod) * .75, b = beam(p);
   if (b <= 0.) { finish(vec3(0.), 0.); return; }
-  float contourLod = lod - mix(1., .15, smoothstep(.2, .65, u_soft));
   float spread = u_a * u_disp * 1.2;
-  int samples = spread == 0. ? 1 : int(clamp(ceil(spread / exp2(contourLod) * 1.5), 14., 32.));
-  float j = jit();
+  int samples = spread == 0. ? 1 : int(clamp(ceil(spread / u_footprint * 1.5), 14., 32.));
+  float spacing = spread / float(samples);
+  float j = mix(.5, jit(), mix(.12, 1., smoothstep(.35, 1.5, spacing / u_footprint)));
   float textShadow = min(1., u_shText * 1.4);
   vec3 I = vec3(0.), nrm = vec3(0.);
   for (int k = 0; k < 32; k++) {
     if (k >= samples) break;
     float t = (float(k) + j) / float(samples);
     vec2 x = p - u_d * (u_a + spread * (t - .5));
-    float c = M(x, contourLod).r;
-    float lap = M(x + vec2(e, 0.), contourLod).r + M(x - vec2(e, 0.), contourLod).r
-              + M(x + vec2(0., e), contourLod).r + M(x - vec2(0., e), contourLod).r - 4. * c;
+    float c = glass(x);
+    float lap = glass(x + vec2(e, 0.)) + glass(x - vec2(e, 0.))
+              + glass(x + vec2(0., e)) + glass(x - vec2(0., e)) - 4. * c;
     float ink = textShadow > 0. ? M(x, lod * .5).g : 0.;
     vec3 sc = samples == 1 ? vec3(1.) : spec(t);
     I += sc * max(0., 1. - u_gain * 3. * lap) * (1. - .4 * u_shGlass * c) * (1. - textShadow * ink);
@@ -1521,7 +1639,7 @@ vec3 scene(vec2 uv, vec2 p, float lod, float fr) {
   }
   return w * (1. - c.a) + c.rgb;
 }
-float H(vec2 uv) { return textureLod(u_relief, uv, 1.).g; }
+float H(vec2 uv) { return textureLod(u_relief, uv, 1.5).g; }
 void main() {
   vec2 uv = gl_FragCoord.xy / u_size, p = pos();
   float px = u_dpr * u_k;                                       // пикселей вывода на единицу мира
@@ -1530,8 +1648,9 @@ void main() {
   vec3 base = scene(uv, p, 0., fr);
   vec4 h = texture(u_relief, uv);
   if (h.r < .004) { outc = vec4(base, 1.); return; }
-  vec2 e = 1. / vec2(textureSize(u_relief, 0));
-  vec2 g = vec2(H(uv + vec2(e.x, 0.)) - H(uv - vec2(e.x, 0.)), H(uv + vec2(0., e.y)) - H(uv - vec2(0., e.y))) * px / 4.;
+  const float radius = 2.5;
+  vec2 e = radius / vec2(textureSize(u_relief, 0));
+  vec2 g = vec2(H(uv + vec2(e.x, 0.)) - H(uv - vec2(e.x, 0.)), H(uv + vec2(0., e.y)) - H(uv - vec2(0., e.y))) * px / (4. * radius);
   vec2 off = g * u_refr * 320. * px / u_size;                  // купол собирает картинку к середине — увеличение
   vec2 shift = off * u_size * vec2(1., -1.) / px;
   float red = 1. + u_disp * .22, blue = 1. - u_disp * .22;
@@ -1559,7 +1678,7 @@ function compile(type, src) {
   return s;
 }
 const UNI = ['mask', 'res', 'o', 'd', 'dpr', 'width', 'edge', 'soft', 'disp', 'gain', 'amb', 'grain', 'a', 'b', 'shText', 'shGlass', 'jit',
-             'off', 'vh', 'pan', 'k', 'wall', 'look', 'relief', 'size', 'refr', 'gloss'];
+             'off', 'vh', 'pan', 'k', 'wall', 'look', 'relief', 'size', 'refr', 'gloss', 'contour', 'footprint'];
 function program(src) {
   const pr = gl.createProgram();
   gl.attachShader(pr, compile(gl.VERTEX_SHADER, VERT));
@@ -1569,9 +1688,27 @@ function program(src) {
 }
 const progs = {};
 for (const [id, src] of Object.entries(FRAG)) progs[id] = program(src);
+const widePrism = program(HEAD + '#define WIDE_BEAM\n' + PRISM);
 const comp = program(COMP);
 
-/* у каждой текстуры свой блок: 0 маска, 1 стена, 2 вид, 3 мазки */
+// Сглаживаем форму линзы один раз для всех направлений света и спектральных выборок.
+const contourFilter = program(HEAD + `
+uniform vec2 u_size;
+uniform float u_footprint;
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_size;
+  vec2 stepUV = .72 * u_footprint / u_res;
+  float lod = max(0., log2(u_footprint) - 1.5);
+  float value = 0.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    float weight = float((2 - abs(x)) * (2 - abs(y))) / 16.;
+    value += weight * textureLod(u_mask, uv + vec2(x, y) * stepUV, lod).r;
+  }
+  float packedValue = clamp(value, 0., 1.) * 255.;
+  outc = vec4(floor(packedValue) / 255., fract(packedValue), 0., 1.);
+}`);
+
+/* у каждой текстуры свой блок: 0 маска, 1 стена, 2 вид, 3 мазки, 4 контур линзы */
 function texture(unit) {
   const t = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0 + unit);
@@ -1583,6 +1720,32 @@ function texture(unit) {
   return t;
 }
 [0, 1, 2, 3].forEach(texture);
+const contourTexture = texture(4), contourFbo = gl.createFramebuffer();
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+let contourW = 0, contourH = 0, contourSoft = -1, contourFootprint = 1;
+function updateLensContour() {
+  if (contourSoft === P.soft) return;
+  contourSoft = P.soft;
+  const t = Math.min(1, Math.max(0, (P.soft - .2) / .45));
+  contourFootprint = 2 ** (P.soft * 5 + .85 * t * t * (3 - 2 * t));
+  const footprint = contourFootprint * zoom, stride = Math.max(1, footprint / 5);
+  const w = Math.ceil(mask.width / stride), h = Math.ceil(mask.height / stride);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, contourFbo);
+  if (w !== contourW || h !== contourH) {
+    gl.activeTexture(gl.TEXTURE4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, contourTexture, 0);
+    contourW = w; contourH = h;
+  }
+  const { pr, u } = contourFilter;
+  gl.useProgram(pr);
+  gl.uniform1i(u.mask, 0);
+  gl.uniform2f(u.res, mask.width, mask.height);
+  gl.uniform2f(u.size, w, h);
+  gl.uniform1f(u.footprint, footprint);
+  gl.viewport(0, 0, w, h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
 function upload(unit, src, flip) {
   gl.activeTexture(gl.TEXTURE0 + unit);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
@@ -1621,13 +1784,21 @@ function setUniforms({ pr, u }, a, v, scale) {
   gl.uniform1f(u.b, P[state.variant + '.b'] ?? 0);
   gl.uniform2f(u.size, v.W, v.H);
 }
+function wallProgram(a, v) {
+  if (state.variant !== 'prism') return progs[state.variant];
+  const nx = -Math.sin(a), ny = Math.cos(a);
+  const w = v.W / (v.k * zoom), h = v.H / (v.k * zoom);
+  const cx = (v.offX - pan.x) / zoom + w / 2 - state.light.x;
+  const cy = (v.offY - pan.y) / zoom + h / 2 - state.light.y;
+  const farthest = Math.abs(cx * nx + cy * ny) + (w * Math.abs(nx) + h * Math.abs(ny)) / 2;
+  return farthest <= state.light.width + Math.max(state.light.edge, 1) ? widePrism : progs.prism;
+}
 function paint(ms, v) {
-  if (texturesDirty) {
-    drawMask(); upload(0, mask, false);
-    drawLook(v); upload(2, look, true);
-    drawRelief(v); upload(3, relief, true);
-    texturesDirty = false;
-  }
+  if (texturesDirty & MASK) { drawMask(); upload(0, mask, false); contourSoft = -1; }
+  if (texturesDirty & LOOK) { drawLook(v); upload(2, look, true); }
+  if (texturesDirty & RELIEF) { drawRelief(v); upload(3, relief, true); }
+  texturesDirty = 0;
+  if (state.variant === 'lens') updateLensContour();
   const a = (state.light.ang + Math.sin(ms / 1700) * P.sway) * Math.PI / 180;
   const ww = Math.round(v.W * v.wk / v.k), wh = Math.round(v.H * v.wk / v.k);
   gl.activeTexture(gl.TEXTURE1);
@@ -1639,7 +1810,11 @@ function paint(ms, v) {
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.viewport(0, 0, ww, wh);
-  setUniforms(progs[state.variant], a, v, v.wk);
+  setUniforms(wallProgram(a, v), a, v, v.wk);
+  if (state.variant === 'lens') {
+    gl.uniform1i(progs.lens.u.contour, 4);
+    gl.uniform1f(progs.lens.u.footprint, contourFootprint);
+  }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1649,35 +1824,86 @@ function paint(ms, v) {
   frameDirty = false;
 }
 /* подпись в углу берёт цвет по яркости стены под собой */
-const series = document.querySelector('.series'), px = new Uint8Array(4);
-let sampled = 0, onDark = false;
-function tintSeries() {
-  let lum = 0;
-  for (const x of [24, 80, 140]) {
-    gl.readPixels(x * dpr, canvas.height - 22 * dpr, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    lum += (px[0] + px[1] + px[2]) / 2295;
+const series = document.querySelector('.series'), sampleXs = [24, 80, 140];
+const sampleBytes = new Uint8Array(sampleXs.length * 4), sampleBuffer = gl.createBuffer();
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, sampleBuffer);
+gl.bufferData(gl.PIXEL_PACK_BUFFER, sampleBytes.byteLength, gl.STREAM_READ);
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+let sampled = 0, sampleFence = null, onDark = false;
+function queueSeriesSample() {
+  if (sampleFence) gl.deleteSync(sampleFence);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, sampleBuffer);
+  for (let i = 0; i < sampleXs.length; i++) {
+    gl.readPixels(sampleXs[i] * dpr, canvas.height - 22 * dpr, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, i * 4);
   }
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  sampleFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+}
+function applySeriesSample() {
+  const status = gl.clientWaitSync(sampleFence, 0, 0);
+  if (status === gl.TIMEOUT_EXPIRED) return;
+  gl.deleteSync(sampleFence);
+  sampleFence = null;
+  if (status === gl.WAIT_FAILED) return;
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, sampleBuffer);
+  gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, sampleBytes);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  let sum = 0;
+  for (let i = 0; i < sampleBytes.length; i += 4) sum += sampleBytes[i] + sampleBytes[i + 1] + sampleBytes[i + 2];
+  const lum = sum / (255 * 3 * sampleXs.length);
   if (lum < .4) onDark = true; else if (lum > .5) onDark = false;
   series.style.color = onDark ? '#fff' : '';
 }
 function tick(ms) {
   requestAnimationFrame(tick);
-  if (recording || (!frameDirty && !P.sway)) return;
-  paint(ms, screenView());
-  if (!P.sway || ms - sampled > 200) { sampled = ms; tintSeries(); }
+  if (sampleFence) applySeriesSample();
+  const moving = P.sway && !swayPaused;
+  if (recording || (!frameDirty && !moving)) return;
+  if (!swayPaused) screenTime = ms - timeOffset;
+  paint(screenTime, screenView());
+  if (!moving || (!sampleFence && ms - sampled > 200)) { sampled = ms; queueSeriesSample(); }
 }
 
-/* выгрузка: рамка — в середину маски в масштабе 1, маска с запасом, чтобы свет видел соседей вокруг */
+/* Дальность выборок маски в мировых координатах, для любого угла качания. */
+function exportMaskBounds(f) {
+  let reach, footprint;
+  if (state.variant === 'prism') {
+    reach = P['prism.b'] * 1.6;
+    footprint = Math.max(1 + reach * P.soft * .12, Math.SQRT2 * (1 + P['prism.b'] * P.soft * .12));
+  } else if (state.variant === 'lens') {
+    footprint = 2 ** (1 + P.soft * 5);
+    reach = P['lens.a'] * (1 + .6 * P.disp) + .75 * footprint;
+  } else {
+    const x = Math.abs(f.x + f.w / 2 - state.light.x) + f.w / 2;
+    const y = Math.abs(f.y + f.h / 2 - state.light.y) + f.h / 2;
+    reach = .25 * Math.max(x, y) + 1.25 * (1.5 * P['facets.a'] + 36 * P.disp);
+    footprint = Math.max(2 ** (.5 + P.soft * 5), Math.SQRT2 * (1 + .6 * P['facets.a'] * P.soft * .12));
+  }
+  // Запас для линейной фильтрации на соседнем mip-уровне и матового ореола.
+  const halo = 2 ** Math.ceil(Math.log2(Math.max(footprint, 2 ** 4.5))) * 2;
+  let x0 = f.x, y0 = f.y, x1 = f.x + f.w, y1 = f.y + f.h;
+  for (const el of state.els) {
+    x0 = Math.min(x0, el.x); y0 = Math.min(y0, el.y);
+    x1 = Math.max(x1, el.x + el.w); y1 = Math.max(y1, el.y + el.h);
+  }
+  x0 = Math.floor(Math.max(x0, f.x - reach) - halo);
+  y0 = Math.floor(Math.max(y0, f.y - reach) - halo);
+  x1 = Math.ceil(Math.min(x1, f.x + f.w + reach) + halo);
+  y1 = Math.ceil(Math.min(y1, f.y + f.h + reach) + halo);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 function enterFrame(k) {
   const f = state.frame, w = Math.round(f.w * k), h = Math.round(f.h * k), home = { ...pan }, homeK = zoom;
-  mask.width = Math.max(innerWidth, f.w + 600); mask.height = Math.max(innerHeight, f.h + 600);
-  zoom = 1;
-  pan.x = Math.round((mask.width - f.w) / 2 - f.x); pan.y = Math.round((mask.height - f.h) / 2 - f.y);
+  const bounds = exportMaskBounds(f), limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  zoom = Math.min(1, limit / bounds.w, limit / bounds.h, 4096 / Math.sqrt(bounds.w * bounds.h));
+  mask.width = Math.ceil(bounds.w * zoom); mask.height = Math.ceil(bounds.h * zoom);
+  pan.x = -bounds.x * zoom; pan.y = -bounds.y * zoom;
   canvas.width = w; canvas.height = h;
   invalidateTextures();
   const out = Object.assign(document.createElement('canvas'), { width: w, height: h });
   return { w, h, out, ctx: out.getContext('2d', { willReadFrequently: true }),
-    v: { W: w, H: h, k, wk: k, offX: f.x + pan.x, offY: f.y + pan.y, vh: f.h },
+    v: { W: w, H: h, k: k / zoom, wk: k / zoom, offX: f.x * zoom + pan.x, offY: f.y * zoom + pan.y, vh: f.h * zoom },
     leave() { Object.assign(pan, home); zoom = homeK; resize(); } };
 }
 function save(blob, name) {
@@ -1687,7 +1913,7 @@ function save(blob, name) {
 }
 function exportPng() {
   const s = enterFrame(P.scale);
-  paint(performance.now(), s.v);
+  paint(screenTime, s.v);
   s.ctx.drawImage(canvas, 0, 0);
   s.leave();
   s.out.toBlob(blob => save(blob, `linza-${s.w}x${s.h}.png`));
@@ -1758,6 +1984,10 @@ if (saved) {
   const { font, ...scene } = saved.state;
   Object.assign(state, scene);
   Object.assign(P, saved.params);
+  if (Number.isFinite(saved.pausedAt)) {
+    swayPaused = true; screenTime = saved.pausedAt;
+    document.querySelectorAll('.sway-toggle').forEach(syncSwayButton);
+  }
   nextId = state.els.reduce((id, el) => Math.max(id, el.id + 1), 1);
   syncSettings();
   if (font === state.font || !(await setFont(font))) {
