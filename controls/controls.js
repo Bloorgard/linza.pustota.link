@@ -110,7 +110,7 @@ export const group = (host, title) => fold(host, 'lad-fold lad-group', title);
 
 export function param(host, spec) {
   const { label, min = 0, max = 100, step = 1, unit = '', mark = null, band = null,
-          data = null, hint = '', onInput } = spec;
+          data = null, hint = '', onInput, onCommit } = spec;
   const span = max - min;
   const start = spec.start ?? spec.value ?? min;
   const dec = decimals(step);
@@ -169,6 +169,7 @@ export function param(host, spec) {
       if (ok && Number.isFinite(n)) value = clamp(snap(n, step), min, max);
       input.replaceWith($num);
       show(true);
+      if (ok && Number.isFinite(n)) onCommit?.();
     };
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') finish(true);
@@ -202,6 +203,7 @@ export function param(host, spec) {
       for (const type of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
         el.removeEventListener(type, type === 'pointermove' ? move : up);
       }
+      if (moved) onCommit?.();
       if (!moved && (target === $num || target === $unit)) openEditor();
     };
     el.addEventListener('pointermove', move);
@@ -210,7 +212,7 @@ export function param(host, spec) {
     el.addEventListener('lostpointercapture', up);
   });
 
-  el.addEventListener('dblclick', () => { value = start; show(true); });
+  el.addEventListener('dblclick', () => { value = start; show(true); onCommit?.(); });
 
   el.addEventListener('keydown', e => {
     const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
@@ -218,6 +220,7 @@ export function param(host, spec) {
     e.preventDefault();
     value = clamp(snap(value + dir * step * (e.shiftKey ? 10 : 1), step), min, max);
     show(true);
+    onCommit?.();
   });
 
   if ($hint) {

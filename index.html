@@ -144,6 +144,7 @@
   .pop .tb { text-align: left; }
 
   #add { position: fixed; left: 50%; bottom: 14px; z-index: 6; transform: translateX(-50%); }
+  #add > .brush-toggle { position: absolute; right: calc(100% + 6px); top: 0; }
   #add .pop { left: 50%; transform: translateX(-50%); }
   #bar { position: fixed; left: 16px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 6px; }
   #bar .lad-p, #obar .lad-p { width: 132px; margin: 0; padding: 2px 0 4px; }
@@ -215,12 +216,15 @@
   .m-chips::-webkit-scrollbar { display: none; }
   .m-chips .tb { flex: none; padding: 9px 11px; }
   .m-row { display: flex; gap: 4px; }
-  .m-row > .menu { flex: 1; }
+  .m-row > .menu { flex: 1; min-width: 0; }
   .m-row > .menu.ic { flex: none; }
   .m-row .tb { width: 100%; padding: 9px 11px; display: flex; align-items: center; justify-content: space-between; }
   .m-row .tb.ic { padding: 9px; }
   .m-row .pop .tb { padding: 11px; }
-  .m-row #add { position: relative; left: auto; bottom: auto; transform: none; }
+  .m-row #add { position: relative; left: auto; bottom: auto; transform: none; display: flex; gap: 4px; }
+  .m-row #add > .brush-toggle { position: static; }
+  .m-row .tb > span { overflow: hidden; text-overflow: ellipsis; }
+  .m-row .tb > .icon { flex: none; }
   .m-row .menu.ic .pop, .m-row #add .pop { left: auto; right: 0; transform: none; min-width: 190px; }
   .m-sheet { padding: 0 10px 10px; }
   .m-head { display: flex; align-items: center; height: 40px; font-weight: 500; }
@@ -260,6 +264,8 @@
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="m11 10 3 3"/><path d="M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z"/><path d="M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031"/></symbol>
+  <symbol id="i-grid-3x3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
   <symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></symbol>
@@ -283,7 +289,7 @@
 <div id="recnote"></div>
 
 <script type="module">
-import { param } from './controls/controls.js';
+import { param } from './controls/controls.js?v=2';
 
 /* ───────── состояние ───────── */
 
@@ -330,13 +336,13 @@ const COMMON = [
 ];
 const WALL = [
   { key: 'amb', label: 'Фон', min: 0, max: 1.2, step: .01, value: .59, hint: 'Свет на стене вне луча' },
-  { key: 'grain', label: 'Зерно', min: 0, max: .2, step: .005, value: .05, hint: 'Шум поверхности' },
+  { key: 'grain', label: 'Зерно', min: 0, max: .2, step: .005, value: .05, hint: 'Зерно на стене и объектах' },
 ];
 
 const SHADE = [
   { key: 'shText', label: 'От плотного', min: 0, max: 1, step: .01, value: 0, hint: 'Тень текста и плотных картинок' },
   { key: 'shGlass', label: 'От стекла', min: 0, max: 1, step: .01, value: .53, hint: 'Тень плашек, кнопок и стеклянных картинок' },
-  { key: 'jit', label: 'Шум', min: 0, max: 1, step: .01, value: 1, hint: 'Ноль — гладкая тень со слабыми ступенями, больше — зернистая' },
+  { key: 'jit', label: 'Шум тени', min: 0, max: 1, step: .01, value: 1, hint: 'Ноль — гладкая тень со слабыми ступенями, больше — зернистая' },
 ];
 const BRUSH = [
   { key: 'brush', label: 'Толщина', min: 8, max: 160, value: 56, unit: 'px', mark: 'square', hint: 'Толщина нового мазка' },
@@ -360,7 +366,9 @@ for (const [id, v] of Object.entries(VARIANTS)) for (const s of v.params) P[id +
 
 const state = { font: 'IBM Plex Sans', variant: 'prism', light: { x: 0, y: 0, ang: 24 }, frame: { x: 0, y: 0, w: 540, h: 675 }, els: [] };
 const mob = matchMedia('(max-width: 700px)');
-let selected = null, editing = null, nextId = 1, dirty = true, exportOn = false, brushOn = false, recording = false;
+let selected = null, editing = null, nextId = 1, exportOn = false, brushOn = false, recording = false;
+let frameDirty = true, texturesDirty = true;
+function invalidateTextures() { frameDirty = texturesDirty = true; }
 const sn = v => P.gridOn ? Math.round(v / P.grid) * P.grid : v;
 
 const stage = document.getElementById('stage'), world = document.getElementById('world');
@@ -408,11 +416,10 @@ function make(kind, x, y, over = {}) {
 
 /* картинки лежат отдельно от состояния: в истории остаётся только ключ */
 const images = new Map();
-async function addImage(blob, x, y) {
-  if (!blob.type.startsWith('image/')) return;
+async function decodeImage(blob) {
   const url = URL.createObjectURL(blob), img = new Image();
   img.src = url;
-  try { await img.decode(); } catch { return; }
+  try { await img.decode(); } catch { return null; } finally { URL.revokeObjectURL(url); }
   const nw = img.naturalWidth || 200, nh = img.naturalHeight || 200;
   const res = Math.min(4, 1024 / Math.max(nw, nh)), cw = Math.round(nw * res), ch = Math.round(nh * res);
   const tint = color => {
@@ -436,9 +443,16 @@ async function addImage(blob, x, y) {
     ge.drawImage(full, 0, 0);
     return edge;
   };
+  return { img, blob, sil: { lens: tint('#f00'), flat: rim(), matte: tint('#00f'), solid: tint('#0f0') } };
+}
+async function addImage(blob, x, y) {
+  if (!blob.type.startsWith('image/')) return;
+  const image = await decodeImage(blob);
+  if (!image) return;
+  const { naturalWidth: nw, naturalHeight: nh } = image.img;
   const key = 'i' + nextId, k = Math.min(1, 320 / Math.max(nw, nh)), w = Math.round(nw * k), h = Math.round(nh * k);
   const vector = blob.type === 'image/svg+xml';
-  images.set(key, { img, url, sil: { lens: tint('#f00'), flat: rim(), matte: tint('#00f'), solid: tint('#0f0') } });
+  images.set(key, image);
   const el = { id: nextId++, kind: 'image', img: key, x: sn(x - w / 2), y: sn(y - h / 2), w, h, text: null,
                mat: vector ? 'lens' : 'solid', alpha: vector ? .18 : 1 };
   state.els.push(el); selected = el.id; render(); commit();
@@ -517,6 +531,7 @@ function commit() {
   const now = snap();
   if (now === last) return;
   past.push(last); future = []; last = now;
+  saveScene();
 }
 function travel(from, to) {
   if (!from.length) return;
@@ -524,6 +539,55 @@ function travel(from, to) {
   Object.assign(state, JSON.parse(last));
   if (!state.els.some(e => e.id === selected)) selected = null;
   render();
+  saveScene();
+}
+
+let sceneDb, saveTimer;
+const sceneSaveError = error => console.warn('Не удалось сохранить сцену «Линзы»', error);
+function saveScene() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!sceneDb || recording) return;
+  const keys = new Set(state.els.filter(el => el.kind === 'image').map(el => el.img));
+  const assets = [...keys].map(key => [key, images.get(key).blob]);
+  const view = { pan, zoom, width: innerWidth, height: innerHeight };
+  const tx = sceneDb.transaction('scenes', 'readwrite');
+  tx.onabort = () => sceneSaveError(tx.error);
+  tx.objectStore('scenes').put({ state, params: P, assets, view }, 'last');
+  tx.commit?.();
+}
+function saveSceneSoon() {
+  if (!sceneDb || recording) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveScene, 180);
+}
+function flushSceneSave() { if (saveTimer) saveScene(); }
+addEventListener('pagehide', flushSceneSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSceneSave(); });
+
+async function readScene() {
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('linza', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('scenes');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const saved = await new Promise((resolve, reject) => {
+      const req = db.transaction('scenes').objectStore('scenes').get('last');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    if (saved) {
+      const decoded = await Promise.all(saved.assets.map(async ([key, blob]) => [key, await decodeImage(blob)]));
+      if (decoded.some(([, image]) => !image)) throw new Error('Не удалось открыть картинку из сохранённой сцены');
+      for (const [key, image] of decoded) images.set(key, image);
+    }
+    return { db, saved };
+  } catch (error) {
+    console.warn('Не удалось открыть сохранённую сцену «Линзы»', error);
+    return {};
+  }
 }
 
 /* ───────── сцена в DOM ───────── */
@@ -560,7 +624,7 @@ function render() {
   if (exportOn) placeFrame();
   syncObar();
   syncMob();
-  dirty = true;
+  invalidateTextures();
 }
 
 const frameEl = document.createElement('div');
@@ -599,7 +663,7 @@ function placeLight() {
   const s = 30 / zoom;
   ne.style.left = Math.cos(a) * s + nx * (w + e) + 'px'; ne.style.top = Math.sin(a) * s + ny * (w + e) + 'px';
   ne.textContent = 'край ' + Math.round(e);
-  dirty = true;
+  frameDirty = true;
 }
 
 /* ───────── жесты ───────── */
@@ -612,10 +676,12 @@ function drag(down, onMove, k = zoom) {
   const up = () => {
     stopDrag = null;
     stage.classList.remove('busy');
-    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     commit();
   };
-  addEventListener('pointermove', move); addEventListener('pointerup', up);
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up); addEventListener('pointercancel', up);
   stopDrag = up;
 }
 
@@ -623,7 +689,8 @@ function applyPan() {
   world.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
   world.style.setProperty('--inv', 1 / zoom);
   showGrid(); placeLight();
-  dirty = true;
+  invalidateTextures();
+  if (!exportOn) saveSceneSoon();
 }
 function zoomAt(x, y, k) {
   const z = Math.min(4, Math.max(.15, k));
@@ -650,7 +717,7 @@ function panDrag(e) {
 }
 let space = false;
 addEventListener('keydown', e => {
-  if (e.code !== 'Space' || editing || e.target.matches?.('input, select')) return;
+  if (e.code !== 'Space' || editing || e.target.matches?.('input, select, button')) return;
   e.preventDefault(); space = true; stage.classList.add('pan');
 });
 addEventListener('keyup', e => { if (e.code === 'Space') { space = false; stage.classList.remove('pan'); } });
@@ -774,7 +841,8 @@ function paint_(e) {
 function setBrush(on) {
   brushOn = on;
   stage.classList.toggle('brush', on);
-  for (const b of brushBtns) b.classList.toggle('on', on);
+  brushBtn.classList.toggle('on', on);
+  brushBtn.setAttribute('aria-pressed', on);
   if (on && selected) { selected = null; render(); }
 }
 
@@ -784,13 +852,14 @@ function startEdit(el) {
   const node = stage.querySelector(`[data-id="${el.id}"]`), s = node.querySelector('span'), was = el.text;
   const block = el.kind === 'text';
   if (block) { s.textContent = el.text; s.style.whiteSpace = 'pre-wrap'; }
-  node.classList.add('edit'); dirty = true;
+  node.classList.add('edit');
   s.contentEditable = 'plaintext-only';
   s.focus();
   getSelection().selectAllChildren(s);
   s.addEventListener('input', () => {
     el.text = s.textContent.replace(/\n$/, ''); fit(el);
-    node.style.width = el.w + 'px'; node.style.height = el.h + 'px'; dirty = true;
+    node.style.width = el.w + 'px'; node.style.height = el.h + 'px'; invalidateTextures();
+    saveSceneSoon();
   });
   s.addEventListener('blur', () => {
     const t = s.textContent.replace(/[ \t]+/g, ' ');
@@ -842,7 +911,7 @@ addEventListener('keydown', e => {
   if (editing || e.target.matches?.('input, select')) return;
   const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
   if (e.key === 'Escape' && brushOn) return setBrush(false);
-  if (e.key === 'Enter' && selected) { e.preventDefault(); return startEdit(byId(selected)); }
+  if (e.key === 'Enter' && selected && !e.target.matches?.('button')) { e.preventDefault(); return startEdit(byId(selected)); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removeSel();
   else if (mod && key === 'z') {
     e.preventDefault();
@@ -902,7 +971,9 @@ function seg(host, items, onPick, current) {
 }
 const ctrls = {};
 const bind = (host, prefix, spec) => ctrls[prefix + spec.key] =
-  param(host, { ...spec, value: P[prefix + spec.key], onInput: v => { P[prefix + spec.key] = v; spec.then?.(); dirty = true; } });
+  param(host, { ...spec, value: P[prefix + spec.key], onInput: v => {
+    P[prefix + spec.key] = v; spec.then?.(); frameDirty = true;
+  }, onCommit: saveScene });
 
 const panel = document.getElementById('panel');
 panel.innerHTML = `<div class="panel-head">${chev}<span>Преломление</span></div><div class="panel-body"></div>`;
@@ -910,7 +981,7 @@ panel.querySelector('.panel-head').onclick = () => panel.classList.toggle('shut'
 const body = panel.querySelector('.panel-body');
 
 const gVar = group(body, 'Вариант');
-const varSeg = seg(gVar, Object.entries(VARIANTS).map(([id, v]) => [id, v.name]), id => { state.variant = id; fillVariant(); dirty = true; }, state.variant);
+const varSeg = seg(gVar, Object.entries(VARIANTS).map(([id, v]) => [id, v.name]), setVariant, state.variant);
 Object.values(VARIANTS).forEach((v, i) => gVar.querySelector('.seg').children[i].title = v.note);
 const varBox = document.createElement('div');
 gVar.append(varBox);
@@ -919,6 +990,9 @@ function fillVariant() {
   for (const s of VARIANTS[state.variant].params) bind(varBox, state.variant + '.', s);
 }
 fillVariant();
+function setVariant(id) {
+  state.variant = id; fillVariant(); frameDirty = true; saveScene();
+}
 
 const gLight = group(body, 'Свет');
 for (const s of COMMON) bind(gLight, '', s);
@@ -947,16 +1021,19 @@ const addKind = kind => () => {
   const [mx, my] = viewMid(), el = make(kind, sn(mx - 60 + Math.random() * 120), sn(my - 60 + Math.random() * 120));
   state.els.push(el); selected = el.id; render(); commit();
 };
-/* панель инструментов: открывается и закрывается только плюсом, после выбора не прячется */
+/* меню объектов: открывается и закрывается только плюсом */
 const addBox = document.getElementById('add');
-addBox.classList.add('keep');
-const addBtn = tbIcon(addBox, 'plus', 'Инструменты');
+addBox.classList.add('keep', 'ic');
+const brushBtn = tbIcon(addBox, 'brush', 'Кисть', () => setBrush(!brushOn));
+brushBtn.classList.add('brush-toggle');
+brushBtn.setAttribute('aria-label', 'Кисть');
+brushBtn.setAttribute('aria-pressed', 'false');
+brushBtn.title = 'Рисовать стеклянный мазок, Esc — выйти';
+const addBtn = tbIcon(addBox, 'plus', 'Добавить объект');
 const tools = addBox.appendChild(Object.assign(document.createElement('div'), { className: 'pop up keep', hidden: true }));
 addBtn.onclick = () => { tools.hidden = !tools.hidden; addBtn.classList.toggle('on', !tools.hidden); };
 for (const [label, fn] of [['Плашка', addKind('plate')], ['Кнопка', addKind('button')], ['Тег', addKind('tag')], ['Текст', addKind('text')],
   ['Картинка или SVG', () => filePick.click()]]) tb(tools, label, fn);
-const brushBtns = [tb(tools, 'Кисть', () => setBrush(!brushOn))];
-brushBtns[0].title = 'Рисовать стеклянный мазок, Esc — выйти';
 
 /* ───────── плашка свойств у выделенного объекта ───────── */
 
@@ -999,7 +1076,7 @@ picSeg.onclick = e => {
 const alphaRow = div(obar, 'grid');
 const picAlpha = param(alphaRow, { label: 'Видимость', min: 0, max: 1, step: .01, value: 1,
   hint: 'Насколько видна сама картинка; на свет не влияет',
-  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; dirty = true; } } });
+  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; invalidateTextures(); } }, onCommit: saveScene });
 
 /* текст: сверху — этот блок, под заголовком — то, что общее для всех текстов */
 const txtBox = div(obar, '');
@@ -1048,12 +1125,12 @@ const ratioSeg = seg(outRow, RATIOS, r => {
   f.h = Math.round(f.w * r); f.y = Math.round(cy - f.h / 2);
   placeFrame(); commit();
 }, 1.25);
-const scaleSeg = seg(outRow, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); }, 2);
+const scaleSeg = seg(outRow, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); saveScene(); }, 2);
 const outNote = div(outRow, 'note');
 tb(outGo, 'PNG', exportPng).classList.add('on');
 tb(outGo, 'Видео', () => exportAnim(false)).title = 'Петля качания света, MP4 или WebM';
 tb(outGo, 'GIF', () => exportAnim(true)).title = 'Петля качания света, 1×';
-const durSeg = seg(outGo, [[3, '3 с'], [6, '6 с'], [12, '12 с']], v => { P.dur = v; }, 6);
+const durSeg = seg(outGo, [[3, '3 с'], [6, '6 с'], [12, '12 с']], v => { P.dur = v; saveScene(); }, 6);
 tbIcon(outGo, 'x', 'Убрать рамку', () => setExport(false));
 
 const gridEl = document.getElementById('grid');
@@ -1062,9 +1139,13 @@ function showGrid() {
   gridEl.style.cssText = `display:${P.gridOn ? 'block' : 'none'};background-size:${P.grid * zoom}px ${P.grid * zoom}px;background-position:${pan.x}px ${pan.y}px;` +
     `background-image:linear-gradient(to right, ${c} 1px, transparent 1px),linear-gradient(to bottom, ${c} 1px, transparent 1px)`;
 }
-const gridBtn = tb(bar, 'Сетка', () => { P.gridOn = !P.gridOn; gridSeg(P.gridOn); showGrid(); });
+const gridBtn = tbIcon(bar, 'grid-3x3', 'Сетка', () => { P.gridOn = !P.gridOn; gridSeg(P.gridOn); showGrid(); saveScene(); });
 const gridStep = bind(bar, '', { key: 'grid', label: 'Шаг', min: 4, max: 120, value: 39, unit: 'px', mark: 'square', hint: 'К линиям липнут элементы, свет и рамка', then: showGrid });
-const gridSeg = on => { gridBtn.classList.toggle('on', !!on); gridStep.el.classList.toggle('off', !on); };
+const gridSeg = on => {
+  gridBtn.classList.toggle('on', !!on);
+  gridBtn.setAttribute('aria-pressed', !!on);
+  gridStep.el.classList.toggle('off', !on);
+};
 gridSeg(false);
 
 /* ───────── угол: справка и чистый экран ───────── */
@@ -1076,7 +1157,7 @@ const help = helpCell.appendChild(Object.assign(document.createElement('div'), {
   <p><b>Объекты.</b> Alt + перетаскивание — копия, Del — удалить, ⌘C и ⌘V, ⌘Z и ⇧⌘Z. Материал — в плашке над выделенным объектом.</p>
   <p><b>Свет.</b> Точка двигает луч, кольцо поворачивает (Shift — шаг 15°), угол вводится щелчком по числу.</p>
   <p><b>Холст</b> двигается за пустое место, колесом или с зажатым пробелом.</p>
-  <p><b>Кисть</b> — в меню «+», оно открывается и закрывается только плюсом. Рисует стеклянный мазок: он преломляет всё, что под ним, и ловит свет. Esc — выйти из кисти. Мазок выделяется щелчком, материал — в плашке.</p>
+  <p><b>Кисть</b> рядом с «+» рисует стеклянный мазок. Нажмите на иконку ещё раз или Esc, чтобы выйти. Мазок выделяется щелчком, материал — в плашке.</p>
   <p><b>Файлы.</b> Картинку, SVG или файл настроек можно бросить на холст; картинку — вставить из буфера. В настройках — ползунки, вариант, шрифт, угол света и размер рамки, без композиции.</p>
   <p><b>Экспорт.</b> Рамка — формат 1:1, 4:5 или 9:16. Видео и GIF — бесшовная петля качания света.</p>` }));
 const helpBtn = tb(helpCell, '?', () => { const open = help.hidden; closePops(); help.hidden = !open; helpBtn.classList.toggle('on', open); });
@@ -1108,7 +1189,7 @@ const pick = (label, items, ic) => {
   return b;
 };
 const varBtn = pick('Вариант', Object.entries(VARIANTS).map(([id, v]) => [v.name, () => {
-  state.variant = id; varSeg(id); fillVariant(); dirty = true; fillMob();
+  setVariant(id); varSeg(id); fillMob();
 }]));
 const grpBtn = pick('Группа', Object.entries(GROUPS).map(([g, t]) => [t, () => { mGroup = g; fillMob(); }]));
 pick('Ещё', [['Картинка или видео', () => setExport(true)], ['Сохранить настройки', saveSettings],
@@ -1122,7 +1203,9 @@ function fillMob() {
     className: 'tb' + (id(x) === mKey ? ' on' : ''), textContent: x[1].label, onclick: () => { mKey = id(x); fillMob(); } })));
   mRuler.replaceChildren();
   const key = mKey;
-  param(mRuler, { ...s, value: P[key], start: s.value, onInput: v => { P[key] = v; ctrls[key]?.set(v); s.then?.(); dirty = true; } });
+  param(mRuler, { ...s, value: P[key], start: s.value, onInput: v => {
+    P[key] = v; ctrls[key]?.set(v); s.then?.(); frameDirty = true;
+  }, onCommit: saveScene });
   varBtn.firstChild.textContent = VARIANTS[state.variant].name;
   grpBtn.firstChild.textContent = GROUPS[mGroup];
   mChips.querySelector('.on').scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -1138,7 +1221,7 @@ function syncMob() {
 function setMode() {
   const m = mob.matches;
   document.body.classList.toggle('mob', m);
-  if (m) { mSheet.append(obar); mobBox.insertBefore(outBox, mRow); mRow.append(addBox); addBox.classList.add('ic'); fillMob(); }
+  if (m) { mSheet.append(obar); mobBox.insertBefore(outBox, mRow); mRow.append(addBox); fillMob(); }
   else { world.append(obar); frameEl.append(outBox); document.body.append(addBox); outBox.hidden = false; }
   render();
 }
@@ -1155,6 +1238,12 @@ function saveSettings() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+function syncSettings() {
+  varSeg(state.variant); fillVariant();
+  for (const k in ctrls) { ctrls[k].set(P[k]); P[k] = ctrls[k].get(); }
+  gridSeg(P.gridOn); scaleSeg(P.scale); durSeg(P.dur); showGrid();
+  if (mob.matches) fillMob();
+}
 async function loadSettings(file) {
   let d;
   try { d = JSON.parse(await file.text()); } catch { return; }
@@ -1167,15 +1256,9 @@ async function loadSettings(file) {
   if (Number.isFinite(w)) Object.assign(state.light, { width: Math.round(w * .6), edge: Math.round(w * .65) });
   for (const k of ['width', 'edge']) if (Number.isFinite(d.beam?.[k])) state.light[k] = Math.max(0, d.beam[k]);
   for (const k of ['w', 'h']) if (Number.isFinite(d.frame?.[k])) state.frame[k] = Math.max(16, d.frame[k]);
-  varSeg(state.variant); fillVariant();
-  for (const k in ctrls) { ctrls[k].set(P[k]); P[k] = ctrls[k].get(); }
-  gridSeg(P.gridOn); scaleSeg(P.scale); durSeg(P.dur); showGrid();
-  if (typeof d.font === 'string' && d.font !== state.font) {
-    fontSel.value = FONTS[d.font] ? d.font : '';
-    fontIn.classList.toggle('off', fontSel.value !== ''); fontIn.value = d.font;
-    await setFont(d.font);
-  }
-  refit(); commit();
+  syncSettings();
+  if (typeof d.font === 'string' && d.font !== state.font) await setFont(d.font);
+  refit(); commit(); saveScene();
 }
 /* ───────── шрифт ───────── */
 
@@ -1203,8 +1286,11 @@ async function setFont(name) {
   for (const w of FONTS[name] ? [FONTS[name]] : ['400;500;600;700', '400;700', '']) if (ok = await sheet(name, w)) break;
   if (!ok) { fontIn.value = ''; fontIn.placeholder = `«${name}» не нашёлся`; return; }
   state.font = name;
+  fontSel.value = FONTS[name] ? name : '';
+  fontIn.classList.toggle('off', fontSel.value !== ''); fontIn.value = name;
   await loadFaces();
-  refit();
+  refit(); saveScene();
+  return true;
 }
 document.fonts.addEventListener('loadingdone', () => { if (!editing) refit(); });
 
@@ -1319,7 +1405,9 @@ vec3 M(vec2 q, float lod) {
   vec2 uv = (q * u_k + u_pan) / u_res, in_ = step(vec2(0.), uv) * step(uv, vec2(1.));
   return textureLod(u_mask, uv, max(0., lod + log2(u_k))).rgb * in_.x * in_.y;
 }
-float beam(vec2 q) { float v = abs(dot(q - u_o, vec2(-u_d.y, u_d.x))); return 1. - smoothstep(u_width, u_width + max(u_edge, 1.), v); }
+float beamDistance(vec2 q) { return abs(dot(q - u_o, vec2(-u_d.y, u_d.x))); }
+float beamAt(float v) { return 1. - smoothstep(u_width, u_width + max(u_edge, 1.), v); }
+float beam(vec2 q) { return beamAt(beamDistance(q)); }
 vec3 spec(float t) { return clamp(abs(mod(t * .78 * 6. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.); }
 float jit() { return mix(.5, h2(gl_FragCoord.xy), u_jit); }
 float blurAt(float dist) { return log2(1. + dist * u_soft * .12); }
@@ -1367,16 +1455,23 @@ void main() {
 void main() {
   vec2 p = pos();
   float lod = 1. + u_soft * 5., e = exp2(lod) * .75, b = beam(p);
+  if (b <= 0.) { finish(vec3(0.), 0.); return; }
+  float contourLod = lod - mix(1., .15, smoothstep(.2, .65, u_soft));
+  float spread = u_a * u_disp * 1.2;
+  int samples = spread == 0. ? 1 : int(clamp(ceil(spread / exp2(contourLod) * 1.5), 14., 32.));
+  float j = jit();
+  float textShadow = min(1., u_shText * 1.4);
   vec3 I = vec3(0.), nrm = vec3(0.);
-  for (int k = 0; k < 14; k++) {
-    float t = (float(k) + jit()) / 14.;
-    vec2 x = p - u_d * u_a * (1. + u_disp * 1.2 * (t - .5));
-    float c = M(x, lod).r;
-    float lap = M(x + vec2(e, 0.), lod).r + M(x - vec2(e, 0.), lod).r
-              + M(x + vec2(0., e), lod).r + M(x - vec2(0., e), lod).r - 4. * c;
-    float ink = M(x, lod * .5).g;
-    vec3 sc = spec(t);
-    I += sc * max(0., 1. - u_gain * 3. * lap) * (1. - .4 * u_shGlass * c) * (1. - min(1., u_shText * 1.4) * ink);
+  for (int k = 0; k < 32; k++) {
+    if (k >= samples) break;
+    float t = (float(k) + j) / float(samples);
+    vec2 x = p - u_d * (u_a + spread * (t - .5));
+    float c = M(x, contourLod).r;
+    float lap = M(x + vec2(e, 0.), contourLod).r + M(x - vec2(e, 0.), contourLod).r
+              + M(x + vec2(0., e), contourLod).r + M(x - vec2(0., e), contourLod).r - 4. * c;
+    float ink = textShadow > 0. ? M(x, lod * .5).g : 0.;
+    vec3 sc = samples == 1 ? vec3(1.) : spec(t);
+    I += sc * max(0., 1. - u_gain * 3. * lap) * (1. - .4 * u_shGlass * c) * (1. - textShadow * ink);
     nrm += sc;
   }
   finish(b * I / nrm, 0.);
@@ -1411,9 +1506,19 @@ uniform sampler2D u_wall, u_look, u_relief;
 uniform vec2 u_size;
 uniform float u_refr, u_gloss;
 float frostLod;
-vec3 scene(vec2 uv, float lod, float fr) {
-  vec3 w = mix(textureLod(u_wall, uv, lod).rgb, textureLod(u_wall, uv, lod + frostLod).rgb, fr);
+vec3 scene(vec2 uv, vec2 p, float lod, float fr) {
+  vec3 w = textureLod(u_wall, uv, lod).rgb;
+  if (fr > 0.) w = mix(w, textureLod(u_wall, uv, lod + frostLod).rgb, fr);
   vec4 c = textureLod(u_look, uv, lod);
+  if (c.a > 0.) {
+    float tone = max(max(c.r, c.g), c.b) / c.a;
+    float dark = 1. - smoothstep(.08, .38, tone);
+    float distance = beamDistance(p);
+    float gloss = 1. - smoothstep(0., max(1., u_width * .7), distance);
+    float shine = dark * beamAt(distance) * (.075 + .115 * gloss);
+    c.rgb = mix(c.rgb, vec3(.91, .94, 1.) * c.a, shine);
+    c.rgb += (hg(uv * u_size) - .5) * u_grain * .7 * c.a;
+  }
   return w * (1. - c.a) + c.rgb;
 }
 float H(vec2 uv) { return textureLod(u_relief, uv, 1.).g; }
@@ -1422,16 +1527,18 @@ void main() {
   float px = u_dpr * u_k;                                       // пикселей вывода на единицу мира
   frostLod = log2(1. + 6. * u_k * u_dpr * float(textureSize(u_wall, 0).x) / u_size.x);
   float fr = clamp(M(p, 0.).b, 0., 1.);
-  vec3 base = scene(uv, 0., fr);
+  vec3 base = scene(uv, p, 0., fr);
   vec4 h = texture(u_relief, uv);
   if (h.r < .004) { outc = vec4(base, 1.); return; }
   vec2 e = 1. / vec2(textureSize(u_relief, 0));
   vec2 g = vec2(H(uv + vec2(e.x, 0.)) - H(uv - vec2(e.x, 0.)), H(uv + vec2(0., e.y)) - H(uv - vec2(0., e.y))) * px / 4.;
   vec2 off = g * u_refr * 320. * px / u_size;                  // купол собирает картинку к середине — увеличение
+  vec2 shift = off * u_size * vec2(1., -1.) / px;
+  float red = 1. + u_disp * .22, blue = 1. - u_disp * .22;
   float lod = h.b * 2.5;
-  vec3 r = vec3(scene(uv + off * (1. + u_disp * .22), lod, fr).r,
-                scene(uv + off, lod, fr).g,
-                scene(uv + off * (1. - u_disp * .22), lod, fr).b);
+  vec3 r = vec3(scene(uv + off * red, p + shift * red, lod, fr).r,
+                scene(uv + off, p + shift, lod, fr).g,
+                scene(uv + off * blue, p + shift * blue, lod, fr).b);
   vec3 n = normalize(vec3(-g * 16., 1.));
   vec3 L = normalize(vec3(-u_d.x, u_d.y, .8));
   float lit = .3 + .7 * beam(p);
@@ -1491,7 +1598,7 @@ function resize() {
   dpr = Math.min(devicePixelRatio, 2);
   canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
   mask.width = innerWidth; mask.height = innerHeight;
-  dirty = true;
+  invalidateTextures();
 }
 addEventListener('resize', resize);
 const screenView = () => ({ W: canvas.width, H: canvas.height, k: dpr, wk: Math.min(devicePixelRatio, 1.5), offX: 0, offY: 0, vh: innerHeight });
@@ -1515,11 +1622,11 @@ function setUniforms({ pr, u }, a, v, scale) {
   gl.uniform2f(u.size, v.W, v.H);
 }
 function paint(ms, v) {
-  if (dirty) {
+  if (texturesDirty) {
     drawMask(); upload(0, mask, false);
     drawLook(v); upload(2, look, true);
     drawRelief(v); upload(3, relief, true);
-    dirty = false;
+    texturesDirty = false;
   }
   const a = (state.light.ang + Math.sin(ms / 1700) * P.sway) * Math.PI / 180;
   const ww = Math.round(v.W * v.wk / v.k), wh = Math.round(v.H * v.wk / v.k);
@@ -1539,6 +1646,7 @@ function paint(ms, v) {
   gl.viewport(0, 0, v.W, v.H);
   setUniforms(comp, a, v, v.k);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  frameDirty = false;
 }
 /* подпись в углу берёт цвет по яркости стены под собой */
 const series = document.querySelector('.series'), px = new Uint8Array(4);
@@ -1554,7 +1662,7 @@ function tintSeries() {
 }
 function tick(ms) {
   requestAnimationFrame(tick);
-  if (recording || (!dirty && !P.sway)) return;
+  if (recording || (!frameDirty && !P.sway)) return;
   paint(ms, screenView());
   if (!P.sway || ms - sampled > 200) { sampled = ms; tintSeries(); }
 }
@@ -1566,7 +1674,7 @@ function enterFrame(k) {
   zoom = 1;
   pan.x = Math.round((mask.width - f.w) / 2 - f.x); pan.y = Math.round((mask.height - f.h) / 2 - f.y);
   canvas.width = w; canvas.height = h;
-  dirty = true;
+  invalidateTextures();
   const out = Object.assign(document.createElement('canvas'), { width: w, height: h });
   return { w, h, out, ctx: out.getContext('2d', { willReadFrequently: true }),
     v: { W: w, H: h, k, wk: k, offX: f.x + pan.x, offY: f.y + pan.y, vh: f.h },
@@ -1589,6 +1697,7 @@ function exportPng() {
 const recNote = document.getElementById('recnote');
 async function exportAnim(gif) {
   if (recording) return;
+  flushSceneSave();
   recording = true;
   document.body.classList.add('rec');
   const s = enterFrame(gif ? 1 : P.scale), T = P.dur * 1000, period = Math.PI * 2 * 1700, grain = P.grain;
@@ -1642,14 +1751,31 @@ async function exportAnim(gif) {
   }
 }
 
-await loadFaces();
-stage.style.fontFamily = `"${state.font}", sans-serif`;
 world.append(lightEl, frameEl, obar);
 resize();
-seed();
+const { db, saved } = await readScene();
+if (saved) {
+  const { font, ...scene } = saved.state;
+  Object.assign(state, scene);
+  Object.assign(P, saved.params);
+  nextId = state.els.reduce((id, el) => Math.max(id, el.id + 1), 1);
+  syncSettings();
+  if (font === state.font || !(await setFont(font))) {
+    await loadFaces();
+    refit();
+  }
+} else {
+  await loadFaces();
+  stage.style.fontFamily = `"${state.font}", sans-serif`;
+  seed();
+}
 last = snap();
 setMode();
-if (mob.matches) fitScene();
+const view = saved?.view;
+if (view && view.width === innerWidth && view.height === innerHeight) {
+  Object.assign(pan, view.pan); zoom = view.zoom; applyPan();
+} else if (mob.matches || saved) fitScene();
+sceneDb = db;
 requestAnimationFrame(tick);
 </script>
 </body>
