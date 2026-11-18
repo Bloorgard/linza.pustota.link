@@ -74,10 +74,16 @@
   #frame .t, #frame .b { left: 0; right: 0; height: 10px; }
   #frame .l, #frame .r { top: 0; bottom: 0; width: 10px; }
   #frame .t { top: -5px; } #frame .b { bottom: -5px; } #frame .l { left: -5px; } #frame .r { right: -5px; }
+  #frame .frame-settings {
+    position: absolute; left: 0; bottom: 100%; display: flex; align-items: center; flex-wrap: wrap;
+    width: max-content; max-width: calc(100vw - 32px); gap: 4px; pointer-events: none;
+    transform: scale(var(--inv, 1)); transform-origin: left bottom;
+  }
+  #frame .frame-settings > * { pointer-events: auto; }
+  #frame .frame-settings :is(.tab, .seg button, .note) { height: 30px; }
   #frame .tab {
-    position: absolute; left: -1px; bottom: 100%; display: flex; align-items: center; gap: 2px; padding: 3px 6px;
+    display: flex; align-items: center; gap: 2px; padding: 3px 6px;
     background: var(--accent); color: #fff; font: var(--type-text) var(--font-mono); cursor: move;
-    transform: scale(var(--inv, 1)); transform-origin: 0 100%;
   }
   #frame .tab input {
     width: 5ch; font: inherit; color: inherit; background: none; border: 0; outline: 0; padding: 0; text-align: center; cursor: text;
@@ -181,6 +187,9 @@
     margin: 9px 0 5px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
     font-size: var(--type-caps); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-dim);
   }
+  #obar .svg-color { display: flex; align-items: center; gap: 5px; margin-top: 8px; }
+  .svg-color > label { margin-right: auto; color: var(--ink-dim); }
+  .svg-color input { width: 30px; height: 26px; padding: 2px; border: 0; cursor: pointer; background: var(--panel); }
   #obar .font-row { display: flex; align-items: center; gap: 8px; }
   #obar .font-row label, .nf > span { color: var(--ink-dim); }
   #obar .font-row select, #obar .font-row input {
@@ -199,9 +208,9 @@
   /* экспорт картинки: управление стоит на самой рамке */
   #frame .out { position: absolute; left: -1px; top: calc(100% + 6px); transform: scale(var(--inv, 1)); transform-origin: 0 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font: var(--type-text)/1.35 var(--font-sans); }
   .out .row { display: flex; align-items: center; gap: 6px; }
-  #frame .out .seg { padding: 0; } #frame .out .seg button { padding: 6px 10px; background: var(--panel); backdrop-filter: var(--frost); color: var(--ink); }
-  #frame .out .seg button.on { background: var(--ink); color: var(--on-ink); }
-  #frame .out .note { padding: 6px 4px; color: var(--paper-ink); white-space: nowrap; font-family: var(--font-mono); }
+  #frame :is(.out, .frame-settings) .seg { padding: 0; } #frame :is(.out, .frame-settings) .seg button { padding: 6px 10px; background: var(--panel); backdrop-filter: var(--frost); color: var(--ink); }
+  #frame :is(.out, .frame-settings) .seg button.on { background: var(--ink); color: var(--on-ink); }
+  #frame .frame-settings .note { display: flex; align-items: center; padding: 0 4px; color: var(--paper-ink); white-space: nowrap; font-family: var(--font-mono); }
 
   /* телефон: холст почти целиком, внизу один параметр за раз */
   #mob, .m-only { display: none !important; }
@@ -370,7 +379,11 @@ for (const [id, v] of Object.entries(VARIANTS)) for (const s of v.params) P[id +
 
 const state = { font: 'IBM Plex Sans', variant: 'prism', light: { x: 0, y: 0, ang: 24 }, frame: { x: 0, y: 0, w: 540, h: 675 }, els: [] };
 const mob = matchMedia('(max-width: 700px)');
-let selected = null, editing = null, nextId = 1, exportOn = false, brushOn = false, recording = false;
+let selection = new Set();
+const selectedObjects = () => state.els.filter(el => selection.has(el.id));
+const primary = () => selection.values().next().value;
+const selectOnly = id => { selection = new Set(id == null ? [] : [id]); };
+let editing = null, nextId = 1, exportOn = false, brushOn = false, recording = false;
 const MASK = 1, LOOK = 2, RELIEF = 4;
 let frameDirty = true, texturesDirty = MASK | LOOK | RELIEF;
 function invalidateTextures(layers = MASK | LOOK | RELIEF) {
@@ -463,7 +476,7 @@ async function addImage(blob, x, y) {
   images.set(key, image);
   const el = { id: nextId++, kind: 'image', img: key, x: sn(x - w / 2), y: sn(y - h / 2), w, h, text: null,
                mat: vector ? 'lens' : 'solid', alpha: vector ? .18 : 1 };
-  state.els.push(el); selected = el.id; render(); commit();
+  state.els.push(el); selectOnly(el.id); render(); commit();
 }
 
 /* мазок кистью: точки лежат относительно рамки, размер меняется масштабом w / w0 */
@@ -513,22 +526,14 @@ function hitStroke(x, y) {
   }
 }
 
-function seed() {
-  const W = mob.matches ? 1000 : innerWidth, H = mob.matches ? 760 : innerHeight;
-  const x = Math.max(56, W * .12), y = H * .26;
-  state.light = { x: W * .4, y: H * .42, ang: 134, width: 120, edge: 130 };
-  let tx = x;
-  const tags = ['Свет', 'Стекло', 'Сомнения'].map(text => { const t = make('tag', tx, y - 52, { text }); tx += t.w + 8; return t; });
-  const wave = Array.from({ length: 33 }, (_, i) => { const t = i / 32; return [x - 16 + t * 440, y + 84 - t * 46 + Math.sin(t * Math.PI * 2.2) * 30]; });
-  state.els = [
-    ...tags,
-    make('text', x, y, { text: 'Я не искажаю.\nЯ так вижу' }),
-    make('text', x, y + 156, { text: 'Свет шёл по прямой и никого не трогал. Потом встретил стекло.', fs: 21, w: 330 }),
-    make('button', x, y + 256),
-    make('plate', x + 300, y + 260),
-    stroke(wave, { lw: 54 }),
-  ];
-  state.frame = { x: Math.round(x - 40), y: Math.round(Math.max(40, y - 100)), w: 540, h: Math.min(675, H - 80) };
+async function readStarterScene() {
+  const response = await fetch('./scenes/optics.json');
+  const scene = await response.json();
+  for (const [key, file] of scene.assets) {
+    const asset = await fetch(new URL(file, response.url));
+    images.set(key, await decodeImage(await asset.blob()));
+  }
+  return scene;
 }
 
 /* ───────── история ───────── */
@@ -545,7 +550,7 @@ function travel(from, to) {
   if (!from.length) return;
   to.push(last); last = from.pop();
   Object.assign(state, JSON.parse(last));
-  if (!state.els.some(e => e.id === selected)) selected = null;
+  selection = new Set(selectedObjects().map(el => el.id));
   render();
   saveScene();
 }
@@ -609,20 +614,21 @@ lightEl.innerHTML = '<div class="ray"></div><div class="dot" data-h="move"></div
 
 function markSelected(node) {
   node.classList.add('sel');
+  if (selection.size > 1) return;
   node.insertAdjacentHTML('beforeend', (node.classList.contains('text') ? '<div class="grip wide" data-h="wide"></div>' : '') +
     '<div class="grip" data-h="size"></div>');
 }
 
-function selectObject(node) {
+function selectObject(node, toggle = false) {
   const id = node ? Number(node.dataset.id) : null;
-  if (id === selected) return;
-  const previous = world.querySelector('.el.sel');
-  if (previous) {
-    previous.classList.remove('sel');
-    for (const grip of previous.querySelectorAll('.grip')) grip.remove();
+  if (toggle && id != null) {
+    if (selection.has(id)) selection.delete(id); else selection.add(id);
+  } else selectOnly(id);
+  for (const n of world.querySelectorAll('.el')) {
+    n.classList.remove('sel');
+    n.querySelectorAll('.grip').forEach(grip => grip.remove());
+    if (selection.has(+n.dataset.id)) markSelected(n);
   }
-  selected = id;
-  if (node) markSelected(node);
   syncObar();
   syncMob();
 }
@@ -643,7 +649,7 @@ function render() {
       else s.textContent = el.text;
       n.append(s);
     }
-    if (el.id === selected) markSelected(n);
+    if (selection.has(el.id)) markSelected(n);
     world.insertBefore(n, lightEl);
   }
   placeLight();
@@ -657,7 +663,7 @@ function render() {
 const frameEl = document.createElement('div');
 frameEl.id = 'frame';
 frameEl.innerHTML = ['t', 'b', 'l', 'r'].map(c => `<div class="edge ${c}" data-h="fmove"></div>`).join('') +
-  '<div class="tab" data-h="fmove"><input data-f="w">×<input data-f="h"></div><div class="grip" data-h="fsize"></div>';
+  '<div class="frame-settings"><div class="tab" data-h="fmove"><input aria-label="Ширина рамки" data-f="w">×<input aria-label="Высота рамки" data-f="h"></div></div><div class="grip" data-h="fsize"></div>';
 function placeFrame() {
   const f = state.frame;
   frameEl.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`;
@@ -699,9 +705,13 @@ function placeLight() {
 const byId = id => state.els.find(e => e.id === id);
 
 let stopDrag = null;
-function drag(down, onMove, k = zoom) {
-  const move = e => { stage.classList.add('busy'); onMove((e.clientX - down.clientX) / k, (e.clientY - down.clientY) / k, e); };
-  const up = () => {
+function drag(down, onMove, k = zoom, onClick) {
+  let moved = false;
+  const move = e => {
+    if (onClick && !moved && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 3) return;
+    moved = true; stage.classList.add('busy'); onMove((e.clientX - down.clientX) / k, (e.clientY - down.clientY) / k, e); };
+  const up = e => {
+    if (!moved && e?.type === 'pointerup') onClick?.();
     stopDrag = null;
     delete lightEl.dataset.drag;
     stage.classList.remove('busy');
@@ -727,17 +737,19 @@ function zoomAt(x, y, k) {
   zoom = z; applyPan();
 }
 /* вписать прямоугольник мира в свободную часть экрана: сверху подпись, снизу пульт */
-function fitView(r) {
-  const top = 44, bottom = innerHeight - (mob.matches ? mobBox.offsetHeight + 12 : 60), m = 16;
-  zoom = Math.max(.15, Math.min(1, (innerWidth - m * 2) / r.w, (bottom - top - m * 2) / r.h));
-  pan.x = (innerWidth - r.w * zoom) / 2 - r.x * zoom;
+function fitView(r, availableWidth = innerWidth) {
+  const top = exportOn && mob.matches ? Math.max(44, outRow.offsetHeight + 12) : 44, bottom = innerHeight - (mob.matches ? mobBox.offsetHeight + 12 : 60), m = 16;
+  zoom = Math.max(.15, Math.min(1, (availableWidth - m * 2) / r.w, (bottom - top - m * 2) / r.h));
+  pan.x = (availableWidth - r.w * zoom) / 2 - r.x * zoom;
   pan.y = top + (bottom - top - r.h * zoom) / 2 - r.y * zoom;
   applyPan();
 }
+function bounds(objects) {
+  const x = Math.min(...objects.map(e => e.x)), y = Math.min(...objects.map(e => e.y));
+  return { x, y, w: Math.max(...objects.map(e => e.x + e.w)) - x, h: Math.max(...objects.map(e => e.y + e.h)) - y };
+}
 function fitScene() {
-  if (!state.els.length) return;
-  const x = Math.min(...state.els.map(e => e.x)), y = Math.min(...state.els.map(e => e.y));
-  fitView({ x, y, w: Math.max(...state.els.map(e => e.x + e.w)) - x, h: Math.max(...state.els.map(e => e.y + e.h)) - y });
+  if (state.els.length) fitView(bounds(state.els));
 }
 function panDrag(e) {
   const o = { ...pan };
@@ -787,6 +799,7 @@ stage.addEventListener('pointerdown', e => {
   if (editing || touches.size > 1) return;
   if (e.button === 1 || (space && !e.button)) return panDrag(e);
   if (e.button) return;
+  if (e.target.closest('#obar')) return;
   const h = e.target.dataset.h;
   let node = e.target.closest('.el');
 
@@ -831,6 +844,7 @@ stage.addEventListener('pointerdown', e => {
   }
 
   let el = byId(+node.dataset.id);
+  if (e.shiftKey) { lastDown = {}; selectObject(node, true); return; }
   if (h === 'size' || h === 'wide') {
     const o = { w: el.w, h: el.h, fs: el.fs };
     return drag(e, (dx, dy) => {
@@ -847,33 +861,35 @@ stage.addEventListener('pointerdown', e => {
     });
   }
   const now = performance.now();
-  if (!e.altKey && lastDown.id === el.id && now - lastDown.t < 400) { e.preventDefault(); return startEdit(el); }
+  if (selection.size === 1 && !e.altKey && lastDown.id === el.id && now - lastDown.t < 400) { e.preventDefault(); return startEdit(el); }
   lastDown = { id: el.id, t: now };
   if (e.altKey) {
-    el = { ...el, id: nextId++ };
-    state.els.push(el); selected = el.id; render();
-  } else selectObject(node);
-  const o = { x: el.x, y: el.y };
+    if (!selection.has(el.id)) selectObject(node);
+    const originals = selectedObjects();
+    const copies = copyObjects(originals, 0);
+    el = copies[originals.indexOf(el)];
+  } else if (!selection.has(el.id)) selectObject(node);
+  const origin = { x: el.x, y: el.y };
+  const moving = selectedObjects().map(item => ({
+    item, x: item.x, y: item.y, node: world.querySelector(`.el[data-id="${item.id}"]`)
+  }));
+  const relief = moving.some(({ item }) => item.kind === 'stroke' && item.mat !== 'solid');
   drag(e, (dx, dy) => {
-    const x = sn(o.x + dx), y = sn(o.y + dy);
-    if (x === el.x && y === el.y) return;
-    if (!node.isConnected) {
-      if (byId(el.id) !== el) return;
-      node = world.querySelector(`.el[data-id="${el.id}"]`);
+    const offsetX = sn(origin.x + dx) - origin.x, offsetY = sn(origin.y + dy) - origin.y;
+    for (const part of moving) {
+      part.item.x = part.x + offsetX; part.item.y = part.y + offsetY;
+      part.node.style.left = part.item.x + 'px'; part.node.style.top = part.item.y + 'px';
     }
-    el.x = x; el.y = y;
-    node.style.left = x + 'px'; node.style.top = y + 'px';
-    if (selected === el.id) placeObar(el);
-    const glassStroke = el.kind === 'stroke' && el.mat !== 'solid';
-    invalidateTextures(MASK | (glassStroke ? RELIEF : LOOK));
-  });
+    placeObar(moving.length === 1 ? el : bounds(selectedObjects()));
+    invalidateTextures(MASK | (relief ? RELIEF : LOOK));
+  }, zoom, moving.length > 1 && !e.altKey ? () => selectObject(node) : undefined);
 });
 
 /* кисть: мазок растёт за указателем, после — обычный объект */
 function paint_(e) {
   const at = ev => [(ev.clientX - pan.x) / zoom, (ev.clientY - pan.y) / zoom];
   const pts = [at(e)], el = stroke(pts);
-  state.els.push(el); selected = null; render();
+  state.els.push(el); selectOnly(null); render();
   drag(e, (dx, dy, ev) => {
     const p = at(ev), q = pts.at(-1);
     if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 3 / zoom) return;
@@ -892,7 +908,7 @@ function setBrush(on) {
 
 function startEdit(el) {
   if (el.text == null) return;
-  selected = el.id; render(); editing = el.id;
+  selectOnly(el.id); render(); editing = el.id;
   const node = stage.querySelector(`[data-id="${el.id}"]`), s = node.querySelector('span'), was = el.text;
   const block = el.kind === 'text';
   if (block) { s.textContent = el.text; s.style.whiteSpace = 'pre-wrap'; }
@@ -943,26 +959,31 @@ editNum(lightEl.querySelector('.ne'), () => state.light.edge, v => state.light.e
 
 let clip = null;
 function removeSel() {
-  state.els = state.els.filter(el => el.id !== selected);
-  selected = null; render(); commit();
+  state.els = state.els.filter(el => !selection.has(el.id));
+  selectOnly(null); render(); commit();
+}
+function copyObjects(objects, offset) {
+  const copies = objects.map(el => ({ ...el, id: nextId++, x: el.x + offset, y: el.y + offset }));
+  state.els.push(...copies);
+  selection = new Set(copies.map(el => el.id));
+  render();
+  return copies;
 }
 function duplicate() {
-  const el = byId(selected);
-  if (!el) return;
-  const c = { ...el, id: nextId++, x: el.x + 20, y: el.y + 20 };
-  state.els.push(c); selected = c.id; render(); commit();
+  if (selection.size) { copyObjects(selectedObjects(), 20); commit(); }
 }
 addEventListener('keydown', e => {
   if (editing || e.target.matches?.('input, select')) return;
   const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
   if (e.key === 'Escape' && brushOn) return setBrush(false);
-  if (e.key === 'Enter' && selected && !e.target.matches?.('button')) { e.preventDefault(); return startEdit(byId(selected)); }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removeSel();
+  if (e.key === 'Escape' && selection.size) return selectObject(null);
+  if (e.key === 'Enter' && selection.size === 1 && !e.target.matches?.('button')) { e.preventDefault(); return startEdit(byId(primary())); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selection.size) removeSel();
   else if (mod && key === 'z') {
     e.preventDefault();
     e.shiftKey ? travel(future, past) : travel(past, future);
-  } else if (mod && key === 'c' && selected) {
-    clip = { ...byId(selected) };
+  } else if (mod && key === 'c' && selection.size) {
+    clip = structuredClone(selectedObjects());
   }
 });
 
@@ -974,9 +995,7 @@ addEventListener('paste', e => {
   if (files.length) files.forEach(f => addImage(f, ...viewMid()));
   else if (/<svg[\s>]/.test(text)) addImage(new Blob([text], { type: 'image/svg+xml' }), ...viewMid());
   else if (clip) {
-    clip = { ...clip, id: nextId++, x: clip.x + 20, y: clip.y + 20 };
-    state.els.push({ ...clip });
-    selected = clip.id; render(); commit();
+    clip = copyObjects(clip, 20).map(el => ({ ...el })); commit();
   }
 });
 addEventListener('dragover', e => e.preventDefault());
@@ -1104,7 +1123,7 @@ const filePick = Object.assign(document.createElement('input'), { type: 'file', 
 filePick.onchange = () => { [...filePick.files].forEach((f, i) => addImage(f, viewMid()[0] + i * 24, viewMid()[1] + i * 24)); filePick.value = ''; };
 const addKind = kind => () => {
   const [mx, my] = viewMid(), el = make(kind, sn(mx - 60 + Math.random() * 120), sn(my - 60 + Math.random() * 120));
-  state.els.push(el); selected = el.id; render(); commit();
+  state.els.push(el); selectOnly(el.id); render(); commit();
 };
 /* меню объектов: открывается и закрывается только плюсом */
 const addBox = document.getElementById('add');
@@ -1134,15 +1153,21 @@ function numField(host, label, get, set) {
   const input = box.querySelector('input');
   input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = ''; input.blur(); } };
   input.onchange = () => {
-    const v = parseFloat(input.value.replace(',', '.')), el = byId(selected);
+    const v = parseFloat(input.value.replace(',', '.')), el = byId(primary());
     if (el && Number.isFinite(v) && v > 0) {
-      set(el, v);
-      if (el.kind === 'text') fit(el);
+      for (const item of selectedObjects()) {
+        set(item, v);
+        if (item.kind === 'text') fit(item);
+      }
       commit();
     }
     render();
   };
-  return { box, sync: el => { if (document.activeElement !== input) input.value = +get(el).toFixed(1); } };
+  return { box, sync: items => {
+    const v = +get(items[0]).toFixed(1);
+    input.placeholder = '—';
+    input.value = items.every(el => +get(el).toFixed(1) === v) ? v : '';
+  } };
 }
 const sizeRow = div(obar, 'grid');
 const ratioKept = el => el.kind === 'image' || el.kind === 'stroke';
@@ -1154,16 +1179,58 @@ const MATS = [['lens', 'Линза'], ['flat', 'Плоское'], ['matte', 'М�
 const picSeg = obar.appendChild(Object.assign(document.createElement('div'), { className: 'seg',
   innerHTML: MATS.map(([m, t]) => `<button data-m="${m}">${t}</button>`).join('') }));
 picSeg.onclick = e => {
-  const m = e.target.dataset.m, el = byId(selected);
+  const m = e.target.dataset.m, el = byId(primary());
   if (!m || !el) return;
-  el.mat = m;
-  if (el.kind === 'image') el.alpha = m === 'solid' ? 1 : .18;
+  for (const el of selectedObjects()) {
+    el.mat = m;
+    if (el.kind === 'image') el.alpha = m === 'solid' ? 1 : .18;
+  }
   render(); commit();
 };
 const alphaRow = div(obar, 'grid');
 const picAlpha = param(alphaRow, { label: 'Видимость', min: 0, max: 1, step: .01, value: 1,
   hint: 'Насколько видна сама картинка; на свет не влияет',
-  onInput: v => { const el = byId(selected); if (el) { el.alpha = v; invalidateTextures(LOOK); } }, onCommit: saveScene });
+  onInput: v => { for (const item of selectedObjects()) item.alpha = v; invalidateTextures(LOOK); }, onCommit: commit });
+
+const replaceSvg = tb(alphaRow, 'Заменить SVG…', () => {
+  const el = byId(primary());
+  const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.svg,image/svg+xml' });
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    const blob = file.type === 'image/svg+xml' ? file : file.slice(0, file.size, 'image/svg+xml');
+    const image = await decodeImage(blob);
+    if (!image) { alert('Не удалось открыть SVG.'); return; }
+    if (byId(el.id) !== el) return;
+    const k = Math.min(el.w / image.img.naturalWidth, el.h / image.img.naturalHeight);
+    const w = image.img.naturalWidth * k, h = image.img.naturalHeight * k;
+    const key = 'svg-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+    images.set(key, image);
+    Object.assign(el, { img: key, x: el.x + (el.w - w) / 2, y: el.y + (el.h - h) / 2, w, h });
+    render(); commit();
+  };
+  picker.click();
+});
+const svgColor = div(obar, 'svg-color');
+const colorLabel = svgColor.appendChild(document.createElement('label'));
+colorLabel.textContent = 'Цвет SVG'; colorLabel.htmlFor = 'svg-color';
+const originalColor = tb(svgColor, 'Исходный', () => { setSvgColor(null); commit(); });
+const whiteColor = tb(svgColor, 'Белый', () => { setSvgColor('#ffffff'); commit(); });
+const colorPicker = svgColor.appendChild(Object.assign(document.createElement('input'), { type: 'color', id: 'svg-color' }));
+colorPicker.oninput = () => setSvgColor(colorPicker.value);
+colorPicker.onchange = () => { setSvgColor(colorPicker.value); commit(); };
+function setSvgColor(color) {
+  const el = byId(primary());
+  if (!el || el.kind !== 'image') return;
+  for (const item of selectedObjects()) item.color = color;
+  syncSvgColor(el);
+  invalidateTextures(LOOK);
+}
+function syncSvgColor(el) {
+  originalColor.classList.toggle('on', !el.color);
+  whiteColor.classList.toggle('on', el.color === '#ffffff');
+  colorPicker.value = el.color || '#ffffff';
+}
 
 /* текст: сверху — этот блок, под заголовком — то, что общее для всех текстов */
 const txtBox = div(obar, '');
@@ -1178,21 +1245,58 @@ fontSel.onchange = () => {
 fontIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') setFont(fontIn.value); };
 for (const s of TYPE) bind(txtBox.lastChild, '', { ...s, then: refit });
 
+const alignRow = div(obar, 'seg');
+for (const [axis, size, labels] of [
+  ['x', 'w', ['По левому краю', 'По центру горизонтали', 'По правому краю']],
+  ['y', 'h', ['По верхнему краю', 'По центру вертикали', 'По нижнему краю']]
+]) {
+  labels.forEach((label, index) => {
+    const button = tb(alignRow, '', () => {
+      const items = selectedObjects(), box = bounds(items);
+      for (const item of items) item[axis] = box[axis] + (box[size] - item[size]) * index / 2;
+      render(); commit();
+    });
+    button.title = label; button.setAttribute('aria-label', label);
+    const a = [4, 12, 20][index];
+    button.innerHTML = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><g transform="${axis === 'y' ? 'matrix(0 1 1 0 0 0)' : ''}" fill="currentColor"><path d="M${a} 2v20" stroke="currentColor"/><rect x="${a - index * 7}" y="6" width="14" height="4"/><rect x="${a - index * 4}" y="14" width="8" height="4"/></g></svg>`;
+  });
+}
+
 function placeObar(el) {
-  obar.style.left = el.x + 'px'; obar.style.top = el.y - 12 / zoom + 'px';
+  let y = el.y - 12 / zoom;
+  if (selection.size > 1 && pan.y + y * zoom < obar.offsetHeight) {
+    y = Math.min(el.y + el.h + (obar.offsetHeight + 12) / zoom, (innerHeight - pan.y - 60) / zoom);
+  }
+  obar.style.left = el.x + 'px'; obar.style.top = y + 'px';
 }
 function syncObar() {
-  const el = byId(selected);
+  const el = byId(primary());
   obar.hidden = !el;
   if (!el) return;
-  const text = el.kind === 'text';
-  placeObar(el);
-  fH.box.hidden = text; fS.box.hidden = !text;
-  for (const f of [fW, text ? fS : fH]) f.sync(el);
-  picSeg.hidden = text; txtBox.hidden = !text;
-  alphaRow.hidden = el.kind !== 'image';
-  for (const b of picSeg.children) b.classList.toggle('on', b.dataset.m === el.mat);
-  if (el.kind === 'image') picAlpha.set(el.alpha);
+  const items = selectedObjects(), group = items.length > 1;
+  const allText = items.every(item => item.kind === 'text');
+  const allMaterial = items.every(item => item.kind !== 'text');
+  const allImages = items.every(item => item.kind === 'image');
+  alignRow.hidden = !group;
+  fH.box.hidden = !allMaterial; fS.box.hidden = !allText;
+  fW.sync(items);
+  if (allMaterial) fH.sync(items);
+  if (allText) fS.sync(items);
+  picSeg.hidden = !allMaterial; txtBox.hidden = !allText;
+  alphaRow.hidden = !allImages; replaceSvg.hidden = group;
+  svgColor.hidden = !allImages || !items.every(item => images.get(item.img).blob.type === 'image/svg+xml');
+  if (!svgColor.hidden) {
+    syncSvgColor(el);
+    if (!items.every(item => item.color === el.color)) {
+      originalColor.classList.remove('on'); whiteColor.classList.remove('on');
+    }
+  }
+  for (const b of picSeg.children) b.classList.toggle('on', items.every(item => item.mat === b.dataset.m));
+  if (allImages) {
+    picAlpha.set(el.alpha);
+    if (!items.every(item => item.alpha === el.alpha)) alphaRow.querySelector('.lad-p-num').textContent = '—';
+  }
+  placeObar(group ? bounds(items) : el);
 }
 
 /* ───────── нижнее меню: состав постоянный, раскрытия ничего не сдвигают ───────── */
@@ -1208,12 +1312,12 @@ menu(tb(cell(bar), 'Экспорт'), 'up', [['Картинка или виде�
 
 /* управление выгрузкой — на рамке: формат и размер, затем что скачать */
 const outBox = frameEl.appendChild(Object.assign(document.createElement('div'), { className: 'out' }));
-const outRow = div(outBox, 'row'), outGo = div(outBox, 'row');
+const outRow = frameEl.querySelector('.frame-settings'), outGo = div(outBox, 'row');
 const RATIOS = [[1, '1:1'], [1.25, '4:5'], [16 / 9, '9:16']];
 const ratioSeg = seg(outRow, RATIOS, r => {
   const f = state.frame, cy = f.y + f.h / 2;
   f.h = Math.round(f.w * r); f.y = Math.round(cy - f.h / 2);
-  placeFrame(); commit();
+  placeFrame(); if (mob.matches) fitView(f); commit();
 }, 1.25);
 const scaleSeg = seg(outRow, [[1, '1×'], [2, '2×'], [3, '3×']], v => { P.scale = v; placeFrame(); saveScene(); }, 2);
 const outNote = div(outRow, 'note');
@@ -1243,6 +1347,7 @@ gridSeg(false);
 const corner = document.getElementById('corner');
 const helpCell = cell(corner);
 const help = helpCell.appendChild(Object.assign(document.createElement('div'), { id: 'help', className: 'pop up', hidden: true, innerHTML: `
+  <p><b>Выделение.</b> Shift + щелчок добавляет или снимает объект. Выделенные объекты можно двигать, выравнивать и править вместе.</p>
   <p><b>Текст.</b> Двойной щелчок или Enter — правка. В блоке Enter переносит строку, Esc завершает. Уголок — размер, ручка справа — ширина блока.</p>
   <p><b>Объекты.</b> Alt + перетаскивание — копия, Del — удалить, ⌘C и ⌘V, ⌘Z и ⇧⌘Z. Материал — в плашке над выделенным объектом.</p>
   <p><b>Свет.</b> Точка двигает луч, кольцо поворачивает (Shift — шаг 15°), угол вводится щелчком по числу.</p>
@@ -1263,7 +1368,7 @@ const mobBox = document.getElementById('mob');
 mobBox.innerHTML = '<div class="m-sheet"><div class="m-head"><span></span></div></div><div class="m-ruler"></div><div class="m-chips"></div><div class="m-row"></div>';
 const [mSheet, mRuler, mChips, mRow] = mobBox.children, mHead = mSheet.firstChild;
 const NAMES = { plate: 'Плашка', button: 'Кнопка', tag: 'Тег', text: 'Текст', image: 'Картинка', stroke: 'Мазок' };
-const editBtn = tbIcon(mHead, 'pencil', 'Править текст', () => startEdit(byId(selected)));
+const editBtn = tbIcon(mHead, 'pencil', 'Править текст', () => startEdit(byId(primary())));
 tbIcon(mHead, 'copy', 'Копия', duplicate);
 tbIcon(mHead, 'trash-2', 'Удалить', removeSel);
 tbIcon(mHead, 'x', 'Снять выделение', () => selectObject(null));
@@ -1304,12 +1409,12 @@ function fillMob() {
 }
 function syncMob() {
   if (!mob.matches) return;
-  const el = byId(selected), out = !el && exportOn;
+  const el = byId(primary()), out = !el && exportOn;
   brushSize.hidden = !brushOn || !!el || out;
   mSheet.hidden = !el;
   mRuler.hidden = mChips.hidden = mRow.hidden = !!el || out;
   outBox.hidden = !out;
-  if (el) { mHead.firstChild.textContent = NAMES[el.kind]; editBtn.hidden = el.text == null; }
+  if (el) { mHead.firstChild.textContent = selection.size > 1 ? 'Выбрано: ' + selection.size : NAMES[el.kind]; editBtn.hidden = selection.size > 1 || el.text == null; }
 }
 function setMode() {
   const m = mob.matches;
@@ -1390,6 +1495,24 @@ document.fonts.addEventListener('loadingdone', () => { if (!editing) refit(); })
 /* ───────── маска: R — стекло, G — текст ───────── */
 
 const mask = document.createElement('canvas'), mctx = mask.getContext('2d');
+const coloredImages = new WeakMap();
+function imageLook(el, image, ctx) {
+  if (!el.color) return image.img;
+  const scale = ctx.getTransform().a;
+  const k = Math.min(scale, 4096 / Math.max(el.w, el.h));
+  const w = Math.max(1, Math.ceil(el.w * k)), h = Math.max(1, Math.ceil(el.h * k));
+  let cached = coloredImages.get(el);
+  if (!cached || cached.key !== el.img || cached.color !== el.color || cached.canvas.width !== w || cached.canvas.height !== h) {
+    const canvas = cached?.canvas ?? document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext('2d');
+    g.drawImage(image.img, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = el.color; g.fillRect(0, 0, w, h);
+    cached = { key: el.img, color: el.color, canvas }; coloredImages.set(el, cached);
+  }
+  return cached.canvas;
+}
 function drawEls(ctx, forMask) {
   ctx.textBaseline = 'middle';
   for (const el of state.els) {
@@ -1401,7 +1524,7 @@ function drawEls(ctx, forMask) {
     if (el.kind === 'image') {
       const im = images.get(el.img);
       ctx.globalAlpha = forMask ? 1 : el.alpha;
-      ctx.drawImage(forMask ? im.sil[el.mat] : im.img, el.x, el.y, el.w, el.h);
+      ctx.drawImage(forMask ? im.sil[el.mat] : imageLook(el, im, ctx), el.x, el.y, el.w, el.h);
       ctx.globalAlpha = 1;
       continue;
     }
@@ -1980,31 +2103,27 @@ async function exportAnim(gif) {
 world.append(lightEl, frameEl, obar);
 resize();
 const { db, saved } = await readScene();
-if (saved) {
-  const { font, ...scene } = saved.state;
-  Object.assign(state, scene);
-  Object.assign(P, saved.params);
-  if (Number.isFinite(saved.pausedAt)) {
-    swayPaused = true; screenTime = saved.pausedAt;
-    document.querySelectorAll('.sway-toggle').forEach(syncSwayButton);
-  }
-  nextId = state.els.reduce((id, el) => Math.max(id, el.id + 1), 1);
-  syncSettings();
-  if (font === state.font || !(await setFont(font))) {
-    await loadFaces();
-    refit();
-  }
-} else {
+const initial = saved ?? await readStarterScene();
+const { font, ...scene } = initial.state;
+Object.assign(state, scene);
+Object.assign(P, initial.params);
+if (Number.isFinite(initial.pausedAt)) {
+  swayPaused = true; screenTime = initial.pausedAt;
+  document.querySelectorAll('.sway-toggle').forEach(syncSwayButton);
+}
+nextId = state.els.reduce((id, el) => Math.max(id, el.id + 1), 1);
+syncSettings();
+if (font === state.font || !(await setFont(font))) {
   await loadFaces();
-  stage.style.fontFamily = `"${state.font}", sans-serif`;
-  seed();
+  refit();
 }
 last = snap();
 setMode();
 const view = saved?.view;
 if (view && view.width === innerWidth && view.height === innerHeight) {
   Object.assign(pan, view.pan); zoom = view.zoom; applyPan();
-} else if (mob.matches || saved) fitScene();
+} else if (saved) fitScene();
+else fitView(state.frame, mob.matches ? innerWidth : innerWidth - panel.offsetWidth);
 sceneDb = db;
 requestAnimationFrame(tick);
 </script>
